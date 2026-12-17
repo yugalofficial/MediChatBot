@@ -1,0 +1,8 @@
+{
+  "name": "MediChat - Medical Knowledge Assistant",
+  "description": "RAG-based medical knowledge assistant for querying curated medical documents with context-grounded answers and source citations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
