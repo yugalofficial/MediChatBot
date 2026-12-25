@@ -1,8 +1,9 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import express from 'express';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import {
+  RagConfigError,
   getDocumentPageChunks,
   getHealthStatus,
   getKnowledgeBaseCount,
@@ -10,6 +11,9 @@ import {
   queryMedicalChatbot,
   searchPassages,
 } from './server/rag.ts';
+
+dotenv.config({ path: '.env.local' });
+dotenv.config();
 
 async function startServer() {
   const app = express();
@@ -63,6 +67,14 @@ async function startServer() {
       const response = await queryMedicalChatbot(prompt, topK);
       res.json(response);
     } catch (error) {
+      if (error instanceof RagConfigError) {
+        res.status(503).json({
+          error: error.message,
+          code: error.code,
+          sourceDocuments: error.sourceDocuments,
+        });
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       console.error('[MediChat API Error]', message);
       res.status(500).json({ error: message });

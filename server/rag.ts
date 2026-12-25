@@ -17,6 +17,9 @@ const STOPWORDS = new Set([
   'these', 'they', 'this', 'to', 'up', 'was', 'we', 'were', 'what', 'when',
   'where', 'which', 'who', 'why', 'will', 'with', 'would', 'you', 'your',
   'about', 'tell', 'explain', 'please', 'give', 'more', 'info', 'information',
+  'key', 'concept', 'concepts', 'main', 'available', 'document', 'documents',
+  'say', 'says', 'find', 'reference', 'references', 'related', 'overview',
+  'summary', 'summarize', 'describe', 'list', 'define', 'definition', 'question',
 ]);
 
 function normalizeToken(token: string): string {
@@ -496,6 +499,18 @@ export interface RagResult {
   sourceDocuments: SourcePassage[];
 }
 
+export class RagConfigError extends Error {
+  code: 'LLM_KEY_MISSING';
+  sourceDocuments: SourcePassage[];
+
+  constructor(message: string, sourceDocuments: SourcePassage[]) {
+    super(message);
+    this.name = 'RagConfigError';
+    this.code = 'LLM_KEY_MISSING';
+    this.sourceDocuments = sourceDocuments;
+  }
+}
+
 export async function queryMedicalChatbot(question: string, topK = 3): Promise<RagResult> {
   const startMs = Date.now();
   if (index.getCount() === 0) {
@@ -505,24 +520,35 @@ export async function queryMedicalChatbot(question: string, topK = 3): Promise<R
   const clampedK = Math.max(1, Math.min(6, Math.floor(topK)));
   const hits = index.search(question, clampedK);
   const sourceDocuments = hits.map((h) => h.chunk);
-  const context = sourceDocuments.map((doc) => doc.text).join('\n\n');
-  const fullPrompt = buildPrompt(context, question);
+  const mappedSources: SourcePassage[] = hits.map(({ chunk, score }) => ({
+    id: chunk.id,
+    source: path.basename(chunk.source || 'Unknown source'),
+    page: chunk.page,
+    excerpt: chunk.text,
+    score,
+  }));
 
   const groqApiKey = process.env.GROQ_API_KEY?.trim();
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+
+  if (!groqApiKey && !geminiApiKey) {
+    throw new RagConfigError(
+      'No LLM API key configured. Set GEMINI_API_KEY or GROQ_API_KEY in Settings > Secrets to enable AI synthesis.',
+      mappedSources
+    );
+  }
+
+  const context = sourceDocuments.map((doc) => doc.text).join('\n\n');
+  const fullPrompt = buildPrompt(context, question);
 
   let result: string;
   let provider: string;
   if (groqApiKey) {
     result = await callGroq(fullPrompt, groqApiKey);
     provider = 'Groq Llama 3.1 8B';
-  } else if (geminiApiKey) {
-    result = await callGemini(fullPrompt, geminiApiKey);
-    provider = 'Gemini 4 Hydrogen';
   } else {
-    throw new Error(
-      'No LLM API key configured. Set GEMINI_API_KEY or GROQ_API_KEY in Settings > Secrets.'
-    );
+    result = await callGemini(fullPrompt, geminiApiKey!);
+    provider = 'Gemini 4 Hydrogen';
   }
 
   const references = formatSources(sourceDocuments);
@@ -534,12 +560,6 @@ export async function queryMedicalChatbot(question: string, topK = 3): Promise<R
     formattedResponse,
     latencyMs: Date.now() - startMs,
     provider,
-    sourceDocuments: hits.map(({ chunk, score }) => ({
-      id: chunk.id,
-      source: path.basename(chunk.source || 'Unknown source'),
-      page: chunk.page,
-      excerpt: chunk.text,
-      score,
-    })),
+    sourceDocuments: mappedSources,
   };
 }

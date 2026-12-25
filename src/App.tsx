@@ -266,11 +266,37 @@ export function App() {
         latencyMs?: number;
         provider?: string;
         sourceDocuments?: SourcePassage[];
+        code?: string;
         error?: string;
       };
 
       if (!response.ok || !data.result) {
-        throw new Error(data.error || `Request failed with status ${response.status}`);
+        const errMsg = data.error || `Request failed with status ${response.status}`;
+        if (data.code === 'LLM_KEY_MISSING') {
+          const missingKeyMsg: ChatMessage = {
+            id: `key-missing-${Date.now()}`,
+            role: 'assistant',
+            content: errMsg,
+            errorText: errMsg,
+            failedQuery: prompt,
+            timestamp: new Date().toISOString(),
+            sourceDocuments: data.sourceDocuments ?? [],
+            status: 'key_missing',
+          };
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === targetConvId
+                ? {
+                    ...c,
+                    updatedAt: missingKeyMsg.timestamp,
+                    messages: [...c.messages, missingKeyMsg],
+                  }
+                : c
+            )
+          );
+          return;
+        }
+        throw new Error(errMsg);
       }
 
       const answerText = data.result.trim();

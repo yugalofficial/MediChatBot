@@ -16,7 +16,7 @@ export interface ChatMessage {
   latencyMs?: number;
   provider?: string;
   sourceDocuments?: SourcePassage[];
-  status?: 'ok' | 'no_context' | 'error';
+  status?: 'ok' | 'no_context' | 'error' | 'key_missing';
   errorText?: string;
   failedQuery?: string;
 }

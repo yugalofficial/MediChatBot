@@ -278,6 +278,62 @@ export function ChatWorkspace({
                 );
               }
 
+              // Assistant Missing-Key State (honest notice + real retrieved passages)
+              if (msg.status === 'key_missing') {
+                return (
+                  <div key={msg.id} className="flex items-start gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F5F2] shadow-sm dark:bg-teal-950/60">
+                      <MediChatLogoMark className="h-6 w-6" />
+                    </div>
+                    <div className="min-w-0 max-w-[92%] flex-1 sm:max-w-[88%]">
+                      <div className="rounded-2xl rounded-tl-sm border border-amber-200 bg-amber-50/75 p-4 sm:p-5 dark:border-amber-900/60 dark:bg-amber-950/25">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
+                          <AlertCircle className="h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400" />
+                          <span>AI synthesis unavailable — API key required</span>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-amber-900/90 dark:text-amber-100/90">
+                          Add <code className="font-mono font-semibold">GEMINI_API_KEY</code> or{' '}
+                          <code className="font-mono font-semibold">GROQ_API_KEY</code> in{' '}
+                          <strong>Settings &gt; Secrets</strong> to generate summarized answers.
+                          {msg.sourceDocuments && msg.sourceDocuments.length > 0
+                            ? ' Below are the matching medical source passages retrieved directly from your indexed corpus:'
+                            : ''}
+                        </p>
+
+                        {msg.sourceDocuments && msg.sourceDocuments.length > 0 && (
+                          <SourceCitations
+                            passages={msg.sourceDocuments}
+                            onViewDetails={() => setInspectedPassages(msg.sourceDocuments!)}
+                            onInspectPage={onInspectPage}
+                          />
+                        )}
+
+                        {msg.failedQuery && (
+                          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onSearchCorpusFallback(msg.failedQuery!)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F9D92] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F9D92] transition-colors hover:bg-[#E7F5F2] dark:bg-[#112132] dark:text-teal-300"
+                            >
+                              <Search className="h-3.5 w-3.5" />
+                              Explore in Corpus Search
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onSendMessage(msg.failedQuery!)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-50 dark:border-amber-800 dark:bg-[#112132] dark:text-amber-200"
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              Retry
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
               // Assistant Error State
               if (msg.status === 'error') {
                 return (
