@@ -28,14 +28,14 @@ export function TopBar({
   onOpenMobileSidebar,
 }: TopBarProps) {
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#E5EAF0] bg-white/95 px-4 backdrop-blur-sm sm:px-6 dark:border-[#1E344A] dark:bg-[#0E1D2D]/95">
-      <div className="flex min-w-0 items-center gap-3">
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2.5 border-b border-[#E5EAF0] bg-white/95 px-3 backdrop-blur-sm sm:h-16 sm:gap-4 sm:px-6 dark:border-[#1E344A] dark:bg-[#0E1D2D]/95">
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         {/* Mobile drawer button */}
         <button
           type="button"
           onClick={onOpenMobileSidebar}
           aria-label="Open navigation menu"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[#E5EAF0] text-[#172B4D] transition-colors hover:bg-slate-50 lg:hidden dark:border-[#1E344A] dark:text-slate-200 dark:hover:bg-slate-800"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#E5EAF0] text-[#172B4D] transition-colors hover:bg-slate-50 lg:hidden dark:border-[#1E344A] dark:text-slate-200 dark:hover:bg-slate-800"
         >
           <Menu className="h-5 w-5" />
         </button>

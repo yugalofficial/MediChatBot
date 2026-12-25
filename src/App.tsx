@@ -8,13 +8,13 @@ import { DocumentLibraryView } from './components/DocumentLibraryView';
 import { SettingsView } from './components/SettingsView';
 import { AboutView } from './components/AboutView';
 import { ConfirmModal, ToastBanner, type ToastMessage } from './components/ConfirmModal';
+import { fetchHealthAndStats, sendChatQuery } from './services/api';
 import type {
   ActiveView,
   ChatMessage,
   Conversation,
   HealthStatus,
   KnowledgeBaseStats,
-  SourcePassage,
 } from './types/medichat';
 
 const STORAGE_KEYS = {
@@ -139,24 +139,19 @@ export function App() {
   const fetchBackendStatus = useCallback(async (showToastOnSuccess = false) => {
     setStatsLoading(true);
     try {
-      const [healthRes, statsRes] = await Promise.all([
-        fetch('/api/health'),
-        fetch('/api/stats'),
-      ]);
-      if (healthRes.ok) {
-        const healthData = (await healthRes.json()) as HealthStatus;
-        setHealth(healthData);
-      }
-      if (statsRes.ok) {
-        const statsData = (await statsRes.json()) as KnowledgeBaseStats;
-        setStats(statsData);
-      }
+      const { health: healthData, stats: statsData, mode } = await fetchHealthAndStats();
+      setHealth(healthData);
+      setStats(statsData);
       if (showToastOnSuccess) {
-        notify('Knowledge base status refreshed.');
+        notify(
+          mode === 'static'
+            ? 'In-browser knowledge base index refreshed.'
+            : 'Knowledge base status refreshed.'
+        );
       }
     } catch {
       if (showToastOnSuccess) {
-        notify('Unable to reach server status endpoint.', 'error');
+        notify('Unable to load knowledge base index.', 'error');
       }
     } finally {
       setStatsLoading(false);
@@ -254,33 +249,18 @@ export function App() {
     }, 600);
 
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, topK }),
-      });
+      const response = await sendChatQuery(prompt, topK);
 
-      const data = (await response.json()) as {
-        result?: string;
-        formattedResponse?: string;
-        latencyMs?: number;
-        provider?: string;
-        sourceDocuments?: SourcePassage[];
-        code?: string;
-        error?: string;
-      };
-
-      if (!response.ok || !data.result) {
-        const errMsg = data.error || `Request failed with status ${response.status}`;
-        if (data.code === 'LLM_KEY_MISSING') {
-          const missingKeyMsg: ChatMessage = {
+      if (!response.ok) {
+        if (response.code === 'LLM_KEY_MISSING' || response.code === 'STATIC_HOSTING') {
+          const noticeMsg: ChatMessage = {
             id: `key-missing-${Date.now()}`,
             role: 'assistant',
-            content: errMsg,
-            errorText: errMsg,
+            content: response.error,
+            errorText: response.error,
             failedQuery: prompt,
             timestamp: new Date().toISOString(),
-            sourceDocuments: data.sourceDocuments ?? [],
+            sourceDocuments: response.sourceDocuments,
             status: 'key_missing',
           };
           setConversations((prev) =>
@@ -288,18 +268,18 @@ export function App() {
               c.id === targetConvId
                 ? {
                     ...c,
-                    updatedAt: missingKeyMsg.timestamp,
-                    messages: [...c.messages, missingKeyMsg],
+                    updatedAt: noticeMsg.timestamp,
+                    messages: [...c.messages, noticeMsg],
                   }
                 : c
             )
           );
           return;
         }
-        throw new Error(errMsg);
+        throw new Error(response.error);
       }
 
-      const answerText = data.result.trim();
+      const answerText = response.result.trim();
       const isNoContext =
         answerText.includes('do not contain enough information') ||
         answerText.includes('I can answer questions related to the provided medical information');
@@ -309,9 +289,9 @@ export function App() {
         role: 'assistant',
         content: answerText,
         timestamp: new Date().toISOString(),
-        latencyMs: data.latencyMs,
-        provider: data.provider,
-        sourceDocuments: data.sourceDocuments ?? [],
+        latencyMs: response.latencyMs,
+        provider: response.provider,
+        sourceDocuments: response.sourceDocuments,
         status: isNoContext ? 'no_context' : 'ok',
       };
 
@@ -372,7 +352,7 @@ export function App() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F6F9FC] text-[#172B4D] dark:bg-[#0B1623] dark:text-slate-100">
+    <div className="flex min-h-screen w-full overflow-x-hidden bg-[#F6F9FC] text-[#172B4D] dark:bg-[#0B1623] dark:text-slate-100">
       <Sidebar
         activeView={activeView}
         onSelectView={setActiveView}
@@ -399,7 +379,7 @@ export function App() {
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
         />
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-5 lg:p-6">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-5 lg:p-6">
           {activeView === 'chat' && (
             <ChatWorkspace
               conversation={activeConversation}

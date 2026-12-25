@@ -10,6 +10,7 @@ import {
   Server,
 } from 'lucide-react';
 import { StatsStrip } from './StatsStrip';
+import { searchCorpus } from '../services/api';
 import type { CorpusSearchHit, HealthStatus, KnowledgeBaseStats } from '../types/medichat';
 
 interface KnowledgeBaseViewProps {
@@ -45,12 +46,9 @@ export function KnowledgeBaseView({
     setSearching(true);
     setHasSearched(true);
     try {
-      const res = await fetch(
-        `/api/search?q=${encodeURIComponent(trimmed)}&k=${Math.max(1, Math.min(10, kVal))}`
-      );
-      const data = (await res.json()) as { passages?: CorpusSearchHit[]; latencyMs?: number };
-      setHits(data.passages ?? []);
-      setLatencyMs(typeof data.latencyMs === 'number' ? data.latencyMs : null);
+      const data = await searchCorpus(trimmed, kVal);
+      setHits(data.passages);
+      setLatencyMs(data.latencyMs);
     } catch {
       setHits([]);
       setLatencyMs(null);

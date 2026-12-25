@@ -7,6 +7,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { fetchDocumentPage } from '../services/api';
 import type {
   DocumentPageChunk,
   DocumentSummary,
@@ -62,12 +63,9 @@ export function DocumentLibraryView({
     if (!browsingDoc) return;
     let active = true;
     setPageLoading(true);
-    fetch(
-      `/api/document/pages?source=${encodeURIComponent(browsingDoc.name)}&page=${currentPage}`
-    )
-      .then((res) => res.json())
-      .then((data: { chunks?: DocumentPageChunk[] }) => {
-        if (active) setPageChunks(data.chunks ?? []);
+    fetchDocumentPage(browsingDoc.name, currentPage)
+      .then((chunks) => {
+        if (active) setPageChunks(chunks);
       })
       .catch(() => {
         if (active) setPageChunks([]);
@@ -291,12 +289,12 @@ export function DocumentLibraryView({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5EAF0] bg-[#F6F9FC] px-5 py-3 dark:border-[#1E344A] dark:bg-[#0E1D2D]">
+            <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-[#E5EAF0] bg-[#F6F9FC] px-4 py-3 sm:justify-between sm:px-5 dark:border-[#1E344A] dark:bg-[#0E1D2D]">
               <button
                 type="button"
                 disabled={currentPage <= (browsingDoc.minPage ?? 1)}
                 onClick={() => jumpToPage(currentPage - 1)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#102A43] hover:bg-slate-50 disabled:opacity-40 dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#102A43] hover:bg-slate-50 disabled:opacity-40 dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100"
               >
                 <ChevronLeft className="h-4 w-4" />
                 Prev
@@ -308,7 +306,7 @@ export function DocumentLibraryView({
                   const parsed = Number(pageInput);
                   if (Number.isFinite(parsed)) jumpToPage(parsed);
                 }}
-                className="flex items-center gap-2 text-xs"
+                className="order-last flex w-full items-center justify-center gap-2 text-xs sm:order-none sm:w-auto"
               >
                 <label htmlFor="jump-page-input" className="text-[#64748B] dark:text-slate-400">
                   Go to page
@@ -320,11 +318,11 @@ export function DocumentLibraryView({
                   max={browsingDoc.maxPage ?? 1}
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-20 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-center font-mono text-xs text-[#102A43] tabular-nums focus:border-[#0F9D92] focus:outline-none dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100"
+                  className="w-20 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-center font-mono text-xs text-[#102A43] tabular-nums focus:border-[#0F9D92] focus:outline-none dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#102A43] px-3 py-1 text-xs font-semibold text-white hover:bg-[#173A58] dark:bg-[#0F9D92]"
+                  className="min-h-[36px] rounded-lg bg-[#102A43] px-3 py-1 text-xs font-semibold text-white hover:bg-[#173A58] dark:bg-[#0F9D92]"
                 >
                   Go
                 </button>
@@ -334,7 +332,7 @@ export function DocumentLibraryView({
                 type="button"
                 disabled={currentPage >= (browsingDoc.maxPage ?? 1)}
                 onClick={() => jumpToPage(currentPage + 1)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#102A43] hover:bg-slate-50 disabled:opacity-40 dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#102A43] hover:bg-slate-50 disabled:opacity-40 dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100"
               >
                 Next
                 <ChevronRight className="h-4 w-4" />

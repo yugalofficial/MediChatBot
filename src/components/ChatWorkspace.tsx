@@ -278,26 +278,21 @@ export function ChatWorkspace({
                 );
               }
 
-              // Assistant Missing-Key State (honest notice + real retrieved passages)
+              // Assistant Missing-Key / Static Hosting State (honest notice + real retrieved passages)
               if (msg.status === 'key_missing') {
                 return (
-                  <div key={msg.id} className="flex items-start gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F5F2] shadow-sm dark:bg-teal-950/60">
-                      <MediChatLogoMark className="h-6 w-6" />
+                  <div key={msg.id} className="flex items-start gap-2.5 sm:gap-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E7F5F2] shadow-sm sm:h-9 sm:w-9 dark:bg-teal-950/60">
+                      <MediChatLogoMark className="h-5 w-5 sm:h-6 sm:w-6" />
                     </div>
-                    <div className="min-w-0 max-w-[92%] flex-1 sm:max-w-[88%]">
-                      <div className="rounded-2xl rounded-tl-sm border border-amber-200 bg-amber-50/75 p-4 sm:p-5 dark:border-amber-900/60 dark:bg-amber-950/25">
+                    <div className="min-w-0 max-w-full flex-1 sm:max-w-[90%]">
+                      <div className="rounded-2xl rounded-tl-sm border border-amber-200 bg-amber-50/75 p-3.5 sm:p-5 dark:border-amber-900/60 dark:bg-amber-950/25">
                         <div className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
                           <AlertCircle className="h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400" />
-                          <span>AI synthesis unavailable — API key required</span>
+                          <span>Retrieved source passages (AI synthesis offline)</span>
                         </div>
                         <p className="mt-1.5 text-xs leading-relaxed text-amber-900/90 dark:text-amber-100/90">
-                          Add <code className="font-mono font-semibold">GEMINI_API_KEY</code> or{' '}
-                          <code className="font-mono font-semibold">GROQ_API_KEY</code> in{' '}
-                          <strong>Settings &gt; Secrets</strong> to generate summarized answers.
-                          {msg.sourceDocuments && msg.sourceDocuments.length > 0
-                            ? ' Below are the matching medical source passages retrieved directly from your indexed corpus:'
-                            : ''}
+                          {msg.errorText || msg.content}
                         </p>
 
                         {msg.sourceDocuments && msg.sourceDocuments.length > 0 && (
@@ -497,7 +492,7 @@ export function ChatWorkspace({
                 type="submit"
                 disabled={isLoading || kbUnavailable || !composerValue.trim()}
                 aria-label="Send message"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F9D92] text-white transition-colors hover:bg-[#0C8077] disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0F9D92] text-white transition-colors hover:bg-[#0C8077] disabled:cursor-not-allowed disabled:opacity-40 sm:h-10 sm:w-10"
               >
                 <Send className="h-4 w-4" />
               </button>
