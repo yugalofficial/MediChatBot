@@ -2,7 +2,14 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
-import { getKnowledgeBaseCount, queryMedicalChatbot } from './server/rag.ts';
+import {
+  getDocumentPageChunks,
+  getHealthStatus,
+  getKnowledgeBaseCount,
+  getKnowledgeBaseStats,
+  queryMedicalChatbot,
+  searchPassages,
+} from './server/rag.ts';
 
 async function startServer() {
   const app = express();
@@ -11,21 +18,49 @@ async function startServer() {
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
+    res.json(getHealthStatus());
+  });
+
+  app.get('/api/stats', (_req, res) => {
+    res.json(getKnowledgeBaseStats());
+  });
+
+  app.get('/api/document/pages', (req, res) => {
+    const source = typeof req.query?.source === 'string' ? req.query.source.trim() : '';
+    const page = typeof req.query?.page === 'string' ? Number(req.query.page) : 1;
+    if (!source) {
+      res.status(400).json({ error: 'Source document name is required.' });
+      return;
+    }
     res.json({
-      status: 'ok',
-      chunksLoaded: getKnowledgeBaseCount(),
+      source,
+      page: Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1,
+      chunks: getDocumentPageChunks(source, Number.isFinite(page) ? page : 1),
     });
+  });
+
+  app.get('/api/search', (req, res) => {
+    const q = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
+    const k = typeof req.query?.k === 'string' ? Number(req.query.k) : 3;
+    if (!q) {
+      res.json({ passages: [] });
+      return;
+    }
+    const startMs = Date.now();
+    const passages = searchPassages(q, Number.isFinite(k) ? Math.max(1, Math.min(10, Math.floor(k))) : 3);
+    res.json({ passages, latencyMs: Date.now() - startMs });
   });
 
   app.post('/api/chat', async (req, res) => {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    const topK = typeof req.body?.topK === 'number' ? req.body.topK : 3;
     if (!prompt) {
       res.status(400).json({ error: 'Prompt must be a non-empty string.' });
       return;
     }
 
     try {
-      const response = await queryMedicalChatbot(prompt);
+      const response = await queryMedicalChatbot(prompt, topK);
       res.json(response);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

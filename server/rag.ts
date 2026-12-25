@@ -47,17 +47,127 @@ interface Posting {
   tf: number;
 }
 
+export interface DocumentSummary {
+  name: string;
+  originalPath: string;
+  fileType: string;
+  status: 'Indexed' | 'Unindexed';
+  chunkCount: number;
+  pageCount: number;
+  minPage: number | null;
+  maxPage: number | null;
+  avgChunkChars: number;
+  note?: string;
+}
+
+export interface KnowledgeBaseStats {
+  totalDocuments: number;
+  totalChunks: number;
+  totalPages: number;
+  embeddingModel: string;
+  retrieverEngine: string;
+  vectorDbStatus: 'Active' | 'Unavailable';
+  lastUpdated: string | null;
+  indexSizeBytes: number;
+  chunkSizeConfig: number;
+  chunkOverlapConfig: number;
+  documents: DocumentSummary[];
+}
+
+export interface HealthStatus {
+  status: 'ok' | 'degraded';
+  chunksLoaded: number;
+  documentsLoaded: number;
+  vectorDbStatus: 'Active' | 'Unavailable';
+  activeProvider: string;
+  activeModel: string;
+  temperature: number;
+  embeddingModel: string;
+  llmConfigured: boolean;
+  providers: {
+    groqConfigured: boolean;
+    geminiConfigured: boolean;
+    huggingFaceConfigured: boolean;
+  };
+}
+
+let lastUpdatedIso: string | null = null;
+let indexSizeBytes = 0;
+
 class BM25Index {
   private chunks: KnowledgeChunk[] = [];
   private docLengths: number[] = [];
   private avgDocLength = 1;
   private invertedIndex = new Map<string, Posting[]>();
   private idf = new Map<string, number>();
+  private docSummaries: DocumentSummary[] = [];
+  private totalUniquePages = 0;
 
   loadFromFile(filePath: string): void {
+    const stat = fs.statSync(filePath);
+    lastUpdatedIso = stat.mtime.toISOString();
+    indexSizeBytes = stat.size;
     const raw = fs.readFileSync(filePath, 'utf-8');
     this.chunks = JSON.parse(raw) as KnowledgeChunk[];
     this.buildIndex();
+    this.buildDocumentSummaries();
+  }
+
+  private buildDocumentSummaries(): void {
+    const grouped = new Map<
+      string,
+      {
+        originalPath: string;
+        chunkCount: number;
+        pages: Set<number>;
+        minPage: number;
+        maxPage: number;
+        totalChars: number;
+      }
+    >();
+
+    for (const chunk of this.chunks) {
+      const originalPath = chunk.source || 'Unknown source';
+      const name = path.basename(originalPath);
+      let entry = grouped.get(name);
+      if (!entry) {
+        entry = {
+          originalPath,
+          chunkCount: 0,
+          pages: new Set<number>(),
+          minPage: Infinity,
+          maxPage: -Infinity,
+          totalChars: 0,
+        };
+        grouped.set(name, entry);
+      }
+      entry.chunkCount += 1;
+      entry.totalChars += chunk.text.length;
+      if (typeof chunk.page === 'number') {
+        entry.pages.add(chunk.page);
+        if (chunk.page < entry.minPage) entry.minPage = chunk.page;
+        if (chunk.page > entry.maxPage) entry.maxPage = chunk.page;
+      }
+    }
+
+    let pagesTotal = 0;
+    this.docSummaries = Array.from(grouped.entries()).map(([name, info]) => {
+      pagesTotal += info.pages.size;
+      const ext = path.extname(name).replace('.', '').toUpperCase() || 'PDF';
+      return {
+        name,
+        originalPath: info.originalPath,
+        fileType: ext,
+        status: 'Indexed',
+        chunkCount: info.chunkCount,
+        pageCount: info.pages.size,
+        minPage: Number.isFinite(info.minPage) ? info.minPage + 1 : null,
+        maxPage: Number.isFinite(info.maxPage) ? info.maxPage + 1 : null,
+        avgChunkChars: info.chunkCount > 0 ? Math.round(info.totalChars / info.chunkCount) : 0,
+      };
+    });
+
+    this.totalUniquePages = pagesTotal;
   }
 
   private buildIndex(): void {
@@ -102,7 +212,24 @@ class BM25Index {
     return this.chunks.length;
   }
 
-  search(query: string, k = 3): KnowledgeChunk[] {
+  getDocumentSummaries(): DocumentSummary[] {
+    return this.docSummaries;
+  }
+
+  getTotalUniquePages(): number {
+    return this.totalUniquePages;
+  }
+
+  getChunksForPage(sourceName: string, pageNumberOneIndexed: number): KnowledgeChunk[] {
+    const targetZeroIndexed = pageNumberOneIndexed - 1;
+    return this.chunks.filter(
+      (chunk) =>
+        path.basename(chunk.source || 'Unknown source') === sourceName &&
+        chunk.page === targetZeroIndexed
+    );
+  }
+
+  search(query: string, k = 3): Array<{ chunk: KnowledgeChunk; score: number }> {
     if (this.chunks.length === 0) return [];
 
     const queryTokens = Array.from(new Set(tokenize(query)));
@@ -127,7 +254,6 @@ class BM25Index {
       }
     }
 
-    // Small phrase boost when normalized query appears contiguously
     const cleanPhrase = query.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
     if (cleanPhrase.length >= 5) {
       for (const [docIndex, currentScore] of scores.entries()) {
@@ -141,7 +267,10 @@ class BM25Index {
       .sort((a, b) => b[1] - a[1])
       .slice(0, k);
 
-    return ranked.map(([docIndex]) => this.chunks[docIndex]);
+    return ranked.map(([docIndex, score]) => ({
+      chunk: this.chunks[docIndex],
+      score: Number(score.toFixed(2)),
+    }));
   }
 }
 
@@ -153,6 +282,95 @@ if (fs.existsSync(KB_PATH)) {
 
 export function getKnowledgeBaseCount(): number {
   return index.getCount();
+}
+
+export function getHealthStatus(): HealthStatus {
+  const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const huggingFaceConfigured = Boolean(process.env.HF_TOKEN?.trim());
+  const chunksLoaded = index.getCount();
+
+  let activeProvider = 'Not Configured';
+  let activeModel = 'No LLM Key Set';
+  if (groqConfigured) {
+    activeProvider = 'Groq Cloud';
+    activeModel = 'Llama 3.1 8B Instant';
+  } else if (geminiConfigured) {
+    activeProvider = 'Gemini API';
+    activeModel = 'Gemini 4 Hydrogen';
+  }
+
+  return {
+    status: chunksLoaded > 0 ? 'ok' : 'degraded',
+    chunksLoaded,
+    documentsLoaded: index.getDocumentSummaries().length,
+    vectorDbStatus: chunksLoaded > 0 ? 'Active' : 'Unavailable',
+    activeProvider,
+    activeModel,
+    temperature: 0.0,
+    embeddingModel: 'all-MiniLM-L6-v2',
+    llmConfigured: groqConfigured || geminiConfigured,
+    providers: {
+      groqConfigured,
+      geminiConfigured,
+      huggingFaceConfigured,
+    },
+  };
+}
+
+export function getKnowledgeBaseStats(): KnowledgeBaseStats {
+  const documents = [...index.getDocumentSummaries()];
+  const pptPath = path.resolve(process.cwd(), 'medical-chatbot-ppt.pdf');
+  const unindexedDocs: DocumentSummary[] = [];
+  if (fs.existsSync(pptPath)) {
+    unindexedDocs.push({
+      name: 'medical-chatbot-ppt.pdf',
+      originalPath: 'medical-chatbot-ppt.pdf',
+      fileType: 'PDF',
+      status: 'Unindexed',
+      chunkCount: 0,
+      pageCount: 0,
+      minPage: null,
+      maxPage: null,
+      avgChunkChars: 0,
+      note: 'Project overview presentation stored in repository root (excluded from medical RAG index).',
+    });
+  }
+
+  return {
+    totalDocuments: documents.length,
+    totalChunks: index.getCount(),
+    totalPages: index.getTotalUniquePages(),
+    embeddingModel: 'all-MiniLM-L6-v2',
+    retrieverEngine: 'FAISS Export + BM25 Index',
+    vectorDbStatus: index.getCount() > 0 ? 'Active' : 'Unavailable',
+    lastUpdated: lastUpdatedIso,
+    indexSizeBytes,
+    chunkSizeConfig: 500,
+    chunkOverlapConfig: 50,
+    documents: [...documents, ...unindexedDocs],
+  };
+}
+
+export function getDocumentPageChunks(sourceName: string, pageNumber: number) {
+  const safePage = Math.max(1, Math.floor(pageNumber));
+  const chunks = index.getChunksForPage(sourceName, safePage);
+  return chunks.map((chunk) => ({
+    id: chunk.id,
+    source: path.basename(chunk.source || 'Unknown source'),
+    page: chunk.page,
+    text: chunk.text,
+  }));
+}
+
+export function searchPassages(query: string, k = 3) {
+  return index.search(query, k).map(({ chunk, score }) => ({
+    id: chunk.id,
+    source: path.basename(chunk.source || 'Unknown source'),
+    page: chunk.page,
+    text: chunk.text,
+    score,
+  }));
 }
 
 export function formatSources(sourceDocuments: KnowledgeChunk[]): string {
@@ -261,19 +479,32 @@ async function callGemini(prompt: string, apiKey: string): Promise<string> {
   return content;
 }
 
+export interface SourcePassage {
+  id: number;
+  source: string;
+  page: number | null;
+  excerpt: string;
+  score: number;
+}
+
 export interface RagResult {
   result: string;
   references: string;
   formattedResponse: string;
-  sourceDocuments: Array<{ source: string; page: number | null }>;
+  latencyMs: number;
+  provider: string;
+  sourceDocuments: SourcePassage[];
 }
 
-export async function queryMedicalChatbot(question: string): Promise<RagResult> {
+export async function queryMedicalChatbot(question: string, topK = 3): Promise<RagResult> {
+  const startMs = Date.now();
   if (index.getCount() === 0) {
     throw new Error('Failed to load the vector store');
   }
 
-  const sourceDocuments = index.search(question, 3);
+  const clampedK = Math.max(1, Math.min(6, Math.floor(topK)));
+  const hits = index.search(question, clampedK);
+  const sourceDocuments = hits.map((h) => h.chunk);
   const context = sourceDocuments.map((doc) => doc.text).join('\n\n');
   const fullPrompt = buildPrompt(context, question);
 
@@ -281,10 +512,13 @@ export async function queryMedicalChatbot(question: string): Promise<RagResult> 
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
 
   let result: string;
+  let provider: string;
   if (groqApiKey) {
     result = await callGroq(fullPrompt, groqApiKey);
+    provider = 'Groq Llama 3.1 8B';
   } else if (geminiApiKey) {
     result = await callGemini(fullPrompt, geminiApiKey);
+    provider = 'Gemini 4 Hydrogen';
   } else {
     throw new Error(
       'No LLM API key configured. Set GEMINI_API_KEY or GROQ_API_KEY in Settings > Secrets.'
@@ -298,9 +532,14 @@ export async function queryMedicalChatbot(question: string): Promise<RagResult> 
     result: result.trim(),
     references,
     formattedResponse,
-    sourceDocuments: sourceDocuments.map((d) => ({
-      source: path.basename(d.source || 'Unknown source'),
-      page: d.page,
+    latencyMs: Date.now() - startMs,
+    provider,
+    sourceDocuments: hits.map(({ chunk, score }) => ({
+      id: chunk.id,
+      source: path.basename(chunk.source || 'Unknown source'),
+      page: chunk.page,
+      excerpt: chunk.text,
+      score,
     })),
   };
 }
