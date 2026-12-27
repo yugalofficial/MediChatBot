@@ -1,25 +1,18 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowRight,
   BookOpen,
   Check,
-  CheckCircle2,
-  Database,
-  FileText,
   FolderOpen,
-  HelpCircle,
   History,
   Info,
-  MessageSquarePlus,
   Pencil,
+  Plus,
   Search,
   Settings,
   Trash2,
   X,
-  Zap,
-  AlertTriangle,
 } from 'lucide-react';
-import { MediChatLogoMark } from './MediChatBrand';
+import { MediChatGradientMark } from './MediChatBrand';
 import type { ActiveView, Conversation, HealthStatus } from '../types/medichat';
 
 interface SidebarProps {
@@ -32,27 +25,16 @@ interface SidebarProps {
   onRenameConversation: (id: string, newTitle: string) => void;
   onRequestDeleteConversation: (conv: Conversation) => void;
   health: HealthStatus | null;
-  collapsed: boolean;
   mobileOpen: boolean;
   onCloseMobile: () => void;
-  onOpenHelp: () => void;
 }
 
-function getGroupLabel(isoDate: string): 'Today' | 'Yesterday' | 'Previous' {
+function getBucket(isoDate: string): 'Today' | 'Earlier' {
   const date = new Date(isoDate);
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
   const target = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-  if (target >= startOfToday) return 'Today';
-  if (target >= startOfYesterday) return 'Yesterday';
-  return 'Previous';
-}
-
-function formatTimeShort(isoDate: string): string {
-  const d = new Date(isoDate);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return target >= startOfToday ? 'Today' : 'Earlier';
 }
 
 export function Sidebar({
@@ -65,10 +47,8 @@ export function Sidebar({
   onRenameConversation,
   onRequestDeleteConversation,
   health,
-  collapsed,
   mobileOpen,
   onCloseMobile,
-  onOpenHelp,
 }: SidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -76,37 +56,37 @@ export function Sidebar({
 
   const groupedRecent = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const filtered = conversations
-      .filter((conv) => {
-        if (!q) return true;
-        return (
-          conv.title.toLowerCase().includes(q) ||
-          conv.messages.some((m) => m.content.toLowerCase().includes(q))
-        );
-      })
-      .slice(0, 6);
+    const filtered = conversations.filter((conv) => {
+      if (!q) return true;
+      return (
+        conv.title.toLowerCase().includes(q) ||
+        conv.messages.some((m) => m.content.toLowerCase().includes(q))
+      );
+    });
 
-    const groups: Array<{ label: 'Today' | 'Yesterday' | 'Previous'; items: Conversation[] }> = [
-      { label: 'Today', items: [] },
-      { label: 'Yesterday', items: [] },
-      { label: 'Previous', items: [] },
-    ];
+    const today: Conversation[] = [];
+    const earlier: Conversation[] = [];
 
     for (const conv of filtered) {
-      const bucket = getGroupLabel(conv.updatedAt);
-      const group = groups.find((g) => g.label === bucket);
-      if (group) group.items.push(conv);
+      if (getBucket(conv.updatedAt) === 'Today') {
+        today.push(conv);
+      } else {
+        earlier.push(conv);
+      }
     }
 
-    return groups.filter((g) => g.items.length > 0);
+    return [
+      { label: 'Today' as const, items: today },
+      { label: 'Earlier' as const, items: earlier },
+    ].filter((g) => g.items.length > 0);
   }, [conversations, searchQuery]);
 
   const navItems: Array<{ id: ActiveView; label: string; icon: typeof History }> = [
-    { id: 'history', label: 'Chat History', icon: History },
-    { id: 'kb', label: 'Medical Knowledge Base', icon: BookOpen },
+    { id: 'kb', label: 'Knowledge Base', icon: BookOpen },
     { id: 'documents', label: 'Document Library', icon: FolderOpen },
+    { id: 'history', label: 'Chat History', icon: History },
     { id: 'settings', label: 'Settings', icon: Settings },
-    { id: 'about', label: 'About MediChat', icon: Info },
+    { id: 'about', label: 'About', icon: Info },
   ];
 
   function startEditing(conv: Conversation) {
@@ -127,40 +107,35 @@ export function Sidebar({
     onCloseMobile();
   }
 
-  const sidebarContent = (isCompact: boolean) => (
-    <div className="sidebar-gradient flex h-full flex-col text-slate-100">
-      {/* Brand section */}
+  const sidebarBody = (
+    <div className="flex h-full flex-col border-r border-[rgba(242,242,245,0.12)] bg-[rgba(7,5,12,0.72)] backdrop-blur-[22px]">
+      {/* Brand mark */}
       <div className="flex items-center justify-between px-4 pb-4 pt-5">
         <button
           type="button"
-          onClick={() => handleNavClick('chat')}
-          className={`flex min-w-0 items-center gap-3 text-left ${isCompact ? 'mx-auto' : ''}`}
+          onClick={() => {
+            onSelectView('chat');
+            onCloseMobile();
+          }}
+          className="flex min-w-0 items-center gap-2.5 text-left transition-opacity hover:opacity-90"
         >
-          <MediChatLogoMark className="h-9 w-9 shrink-0" />
-          {!isCompact && (
-            <div className="min-w-0">
-              <p className="truncate font-display text-lg font-bold tracking-tight text-white">
-                MediChat
-              </p>
-              <p className="truncate text-[11px] font-medium text-slate-300/80">
-                Medical Knowledge Assistant
-              </p>
-            </div>
-          )}
+          <MediChatGradientMark className="h-7 w-7 shrink-0" />
+          <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-[#F2F2F5]">
+            MediChat
+          </span>
         </button>
 
-        {/* Close button on mobile */}
         <button
           type="button"
           onClick={onCloseMobile}
           aria-label="Close navigation menu"
-          className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
+          className="rounded-lg p-1.5 text-[rgba(242,242,245,0.64)] transition-colors hover:bg-white/10 hover:text-[#F2F2F5] min-[820px]:hidden"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
 
-      {/* New Conversation Button */}
+      {/* Outlined "New question" button */}
       <div className="px-3.5 pb-4">
         <button
           type="button"
@@ -168,18 +143,15 @@ export function Sidebar({
             onNewConversation();
             onCloseMobile();
           }}
-          title="New Conversation"
-          className={`flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#14B8A6] to-[#0F9D92] py-2.5 text-sm font-semibold text-white shadow-sm transition-all hover:from-[#10A898] hover:to-[#0C8077] focus-visible:ring-2 focus-visible:ring-teal-300 ${
-            isCompact ? 'px-2' : 'px-4'
-          }`}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-[rgba(242,242,245,0.16)] bg-transparent px-3.5 py-2.5 text-[13px] font-medium text-[#F2F2F5] transition-colors hover:border-[rgba(201,184,255,0.4)] hover:bg-[rgba(42,35,56,0.42)]"
         >
-          <MessageSquarePlus className="h-4 w-4 shrink-0" />
-          {!isCompact && <span className="truncate">New Conversation</span>}
+          <Plus className="h-4 w-4 shrink-0 text-[rgba(242,242,245,0.78)]" />
+          <span>New question</span>
         </button>
       </div>
 
-      {/* Primary Nav */}
-      <nav aria-label="Primary navigation" className="space-y-1 px-3">
+      {/* Quiet navigation links */}
+      <nav aria-label="Workspace navigation" className="space-y-0.5 px-2.5 pb-3">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -187,127 +159,99 @@ export function Sidebar({
             <button
               key={item.id}
               type="button"
-              title={isCompact ? item.label : undefined}
               onClick={() => handleNavClick(item.id)}
-              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
                 isActive
-                  ? 'bg-white/12 text-white'
-                  : 'text-slate-200/85 hover:bg-white/8 hover:text-white'
-              } ${isCompact ? 'justify-center' : ''}`}
+                  ? 'bg-[rgba(242,242,245,0.1)] font-medium text-[#F2F2F5]'
+                  : 'text-[rgba(242,242,245,0.62)] hover:bg-[rgba(242,242,245,0.06)] hover:text-[#F2F2F5]'
+              }`}
             >
-              <Icon
-                className={`h-[18px] w-[18px] shrink-0 ${
-                  isActive ? 'text-teal-300' : 'text-slate-300/80'
-                }`}
-              />
-              {!isCompact && <span className="truncate">{item.label}</span>}
+              <Icon className="h-4 w-4 shrink-0 opacity-80" />
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
       </nav>
 
-      {/* Recent Conversations */}
-      {!isCompact && (
-        <div className="mt-5 flex min-h-0 flex-1 flex-col border-t border-white/10 px-3.5 pt-4">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-semibold text-slate-200">Recent Conversations</h2>
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-              {conversations.length}
-            </span>
-          </div>
-
-          <div className="relative mt-2.5">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+      {/* Past conversations in two quiet groups: Today & Earlier */}
+      <div className="flex min-h-0 flex-1 flex-col border-t border-[rgba(242,242,245,0.1)] px-2.5 pt-3.5">
+        {conversations.length > 0 && (
+          <div className="relative mb-3 px-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[rgba(242,242,245,0.4)]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search chats..."
-              aria-label="Search conversations"
-              className="w-full rounded-lg border border-white/15 bg-white/6 py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:border-teal-400/70 focus:bg-white/10 focus:outline-none"
+              placeholder="Search chats…"
+              aria-label="Search past conversations"
+              className="w-full rounded-lg border border-[rgba(242,242,245,0.1)] bg-[rgba(42,35,56,0.3)] py-1.5 pl-8 pr-2.5 text-xs text-[#F2F2F5] placeholder:text-[rgba(242,242,245,0.4)] focus:border-[rgba(201,184,255,0.35)] focus:outline-none"
             />
           </div>
+        )}
 
-          <div className="sidebar-scrollbar mt-3 flex-1 space-y-3 overflow-y-auto pr-0.5">
-            {groupedRecent.length === 0 ? (
-              <p className="px-2 py-4 text-center text-xs text-slate-400">
-                {searchQuery ? 'No matching chats found.' : 'Your conversations will appear here.'}
-              </p>
-            ) : (
-              groupedRecent.map((group) => (
-                <div key={group.label}>
-                  <p className="mb-1.5 px-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                    {group.label}
-                  </p>
-                  <div className="space-y-1">
-                    {group.items.map((conv) => {
-                      const isActive = activeView === 'chat' && activeConversationId === conv.id;
-                      const isEditing = editingId === conv.id;
+        <div className="quiet-scroll flex-1 space-y-4 overflow-y-auto px-0.5 pb-4">
+          {groupedRecent.length === 0 ? (
+            <p className="px-2.5 py-3 text-xs text-[rgba(242,242,245,0.44)]">
+              {searchQuery ? 'No matching chats.' : 'Past questions appear here.'}
+            </p>
+          ) : (
+            groupedRecent.map((group) => (
+              <div key={group.label}>
+                <p className="mb-1 px-2.5 text-[11px] font-medium text-[rgba(242,242,245,0.44)]">
+                  {group.label}
+                </p>
+                <div className="space-y-0.5">
+                  {group.items.map((conv) => {
+                    const isActive = activeView === 'chat' && activeConversationId === conv.id;
+                    const isEditing = editingId === conv.id;
 
-                      return (
-                        <div
-                          key={conv.id}
-                          className={`group flex items-center gap-2 rounded-xl px-2.5 py-2 transition-colors ${
-                            isActive
-                              ? 'bg-[#0F9D92]/25 text-white ring-1 ring-teal-400/35'
-                              : 'text-slate-200/85 hover:bg-white/8'
-                          }`}
-                        >
-                          <div
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
-                              isActive ? 'bg-teal-400/20 text-teal-200' : 'bg-white/10 text-slate-300'
-                            }`}
+                    return (
+                      <div
+                        key={conv.id}
+                        className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 transition-colors ${
+                          isActive
+                            ? 'bg-[rgba(242,242,245,0.1)] text-[#F2F2F5]'
+                            : 'text-[rgba(242,242,245,0.68)] hover:bg-[rgba(242,242,245,0.06)] hover:text-[#F2F2F5]'
+                        }`}
+                      >
+                        {isEditing ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              commitEditing();
+                            }}
+                            className="flex min-w-0 flex-1 items-center gap-1"
                           >
-                            <FileText className="h-3.5 w-3.5" />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            {isEditing ? (
-                              <form
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  commitEditing();
-                                }}
-                                className="flex items-center gap-1"
-                              >
-                                <input
-                                  type="text"
-                                  value={editingTitle}
-                                  onChange={(e) => setEditingTitle(e.target.value)}
-                                  autoFocus
-                                  onBlur={commitEditing}
-                                  aria-label="Rename conversation"
-                                  className="w-full rounded bg-white/15 px-1.5 py-0.5 text-xs text-white focus:outline-none"
-                                />
-                                <button
-                                  type="submit"
-                                  aria-label="Save conversation name"
-                                  className="rounded p-0.5 text-teal-300 hover:bg-white/10"
-                                >
-                                  <Check className="h-3 w-3" />
-                                </button>
-                              </form>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onSelectConversation(conv.id);
-                                  onCloseMobile();
-                                }}
-                                className="block w-full text-left"
-                              >
-                                <p className="truncate text-xs font-medium text-white">
-                                  {conv.title}
-                                </p>
-                                <p className="truncate text-[10px] text-slate-300/75 tabular-nums">
-                                  {group.label} · {formatTimeShort(conv.updatedAt)}
-                                </p>
-                              </button>
-                            )}
-                          </div>
-
-                          {!isEditing && (
-                            <div className="flex shrink-0 items-center gap-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100">
+                            <input
+                              type="text"
+                              value={editingTitle}
+                              onChange={(e) => setEditingTitle(e.target.value)}
+                              autoFocus
+                              onBlur={commitEditing}
+                              aria-label="Rename conversation"
+                              className="w-full rounded bg-white/10 px-1.5 py-0.5 text-xs text-[#F2F2F5] focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Save conversation name"
+                              className="rounded p-0.5 text-[#C9B8FF] hover:bg-white/10"
+                            >
+                              <Check className="h-3 w-3" />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectConversation(conv.id);
+                                onCloseMobile();
+                              }}
+                              className="min-w-0 flex-1 truncate px-0.5 text-left text-[13px]"
+                            >
+                              {conv.title}
+                            </button>
+                            <div className="flex shrink-0 items-center gap-0.5 opacity-80 min-[820px]:opacity-0 min-[820px]:group-hover:opacity-100">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -315,7 +259,7 @@ export function Sidebar({
                                   startEditing(conv);
                                 }}
                                 aria-label={`Rename ${conv.title}`}
-                                className="rounded p-1 text-slate-300 hover:bg-white/15 hover:text-white"
+                                className="rounded p-1 text-[rgba(242,242,245,0.52)] hover:bg-white/10 hover:text-[#F2F2F5]"
                               >
                                 <Pencil className="h-3 w-3" />
                               </button>
@@ -326,121 +270,53 @@ export function Sidebar({
                                   onRequestDeleteConversation(conv);
                                 }}
                                 aria-label={`Delete ${conv.title}`}
-                                className="rounded p-1 text-slate-300 hover:bg-red-500/25 hover:text-red-200"
+                                className="rounded p-1 text-[rgba(242,242,245,0.52)] hover:bg-[rgba(255,111,160,0.18)] hover:text-[#FF6FA0]"
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
                             </div>
-                          )}
-
-                          {isActive && !isEditing && (
-                            <span
-                              className="h-2 w-2 shrink-0 rounded-full bg-teal-300"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              ))
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleNavClick('history')}
-            className="mt-2 inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-white/8 hover:text-white"
-          >
-            View All History
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+              </div>
+            ))
+          )}
         </div>
-      )}
+      </div>
 
-      {/* Spacer when compact */}
-      {isCompact && <div className="flex-1" />}
-
-      {/* Bottom Real Status & Help */}
-      <div className="mt-auto space-y-2.5 border-t border-white/10 p-3.5">
-        {!isCompact && (
-          <div className="rounded-xl border border-white/12 bg-white/5 p-3 text-[11px] leading-relaxed">
-            <div className="flex items-center gap-2 text-slate-100">
-              <Zap className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-              <span className="truncate font-medium">
-                Model: {health?.activeModel ?? 'Checking...'}
-              </span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-2 text-slate-200">
-              {health?.llmConfigured ? (
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              ) : (
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-              )}
-              <span className="truncate">
-                Provider: {health?.activeProvider ?? 'Checking...'}
-              </span>
-            </div>
-            <div className="mt-1.5 flex items-center gap-2 text-slate-200">
-              <Database
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  health?.vectorDbStatus === 'Active' ? 'text-emerald-400' : 'text-red-400'
-                }`}
-              />
-              <span className="truncate tabular-nums">
-                KB:{' '}
-                {health
-                  ? `${health.vectorDbStatus === 'Active' ? 'Ready' : 'Unavailable'} (${health.chunksLoaded.toLocaleString()})`
-                  : 'Loading...'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => {
-            onOpenHelp();
-            onCloseMobile();
-          }}
-          title={isCompact ? 'Help & Documentation' : undefined}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/8 hover:text-white ${
-            isCompact ? 'justify-center' : ''
-          }`}
-        >
-          <HelpCircle className="h-4 w-4 shrink-0" />
-          {!isCompact && <span>Help &amp; Documentation</span>}
-        </button>
-
-        {!isCompact && (
-          <p className="px-2 font-mono text-[10px] text-slate-400">v1.0.0</p>
-        )}
+      {/* Quiet bottom corpus summary */}
+      <div className="border-t border-[rgba(242,242,245,0.1)] px-4 py-3 text-[11px] leading-relaxed text-[rgba(242,242,245,0.48)]">
+        <p className="truncate font-mono tabular-nums">
+          {health
+            ? `${health.chunksLoaded.toLocaleString()} chunks · ${
+                health.llmConfigured ? health.activeProvider : 'Passage retrieval'
+              }`
+            : 'Loading index…'}
+        </p>
       </div>
     </div>
   );
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <aside
-        className={`hidden shrink-0 transition-[width] duration-200 ease-out lg:block ${
-          collapsed ? 'w-[76px]' : 'w-[272px]'
-        }`}
-      >
-        <div className="sticky top-0 h-screen">{sidebarContent(collapsed)}</div>
+      {/* Desktop fixed 264px sidebar */}
+      <aside className="hidden h-screen w-[264px] shrink-0 min-[820px]:block">
+        {sidebarBody}
       </aside>
 
-      {/* Mobile Drawer Overlay */}
+      {/* Mobile slide-in drawer below 820px */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 flex min-[820px]:hidden" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 bg-[#081523]/65 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 h-full w-[280px] max-w-[85vw] shadow-2xl">
-            {sidebarContent(false)}
+          <aside className="relative z-10 h-full w-[264px] max-w-[85vw] shadow-2xl">
+            {sidebarBody}
           </aside>
         </div>
       )}

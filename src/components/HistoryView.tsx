@@ -1,12 +1,5 @@
 import { useMemo, useState } from 'react';
-import {
-  Check,
-  MessageSquare,
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-} from 'lucide-react';
+import { Check, MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import type { Conversation } from '../types/medichat';
 
 interface HistoryViewProps {
@@ -19,15 +12,12 @@ interface HistoryViewProps {
   onRequestClearAll: () => void;
 }
 
-function getBucket(iso: string): 'Today' | 'Yesterday' | 'Previous' {
+function getBucket(iso: string): 'Today' | 'Earlier' {
   const d = new Date(iso);
   const now = new Date();
   const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startYesterday = startToday - 86400000;
   const target = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  if (target >= startToday) return 'Today';
-  if (target >= startYesterday) return 'Yesterday';
-  return 'Previous';
+  return target >= startToday ? 'Today' : 'Earlier';
 }
 
 export function HistoryView({
@@ -53,18 +43,16 @@ export function HistoryView({
       );
     });
 
-    const buckets: Array<{ label: 'Today' | 'Yesterday' | 'Previous'; items: Conversation[] }> = [
-      { label: 'Today', items: [] },
-      { label: 'Yesterday', items: [] },
-      { label: 'Previous', items: [] },
-    ];
-
+    const today: Conversation[] = [];
+    const earlier: Conversation[] = [];
     for (const c of filtered) {
-      const b = buckets.find((x) => x.label === getBucket(c.updatedAt));
-      if (b) b.items.push(c);
+      if (getBucket(c.updatedAt) === 'Today') today.push(c);
+      else earlier.push(c);
     }
-
-    return buckets.filter((b) => b.items.length > 0);
+    return [
+      { label: 'Today' as const, items: today },
+      { label: 'Earlier' as const, items: earlier },
+    ].filter((b) => b.items.length > 0);
   }, [conversations, search]);
 
   function saveEdit() {
@@ -76,15 +64,14 @@ export function HistoryView({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#102A43] dark:text-slate-50">
+          <h1 className="text-[28px] font-semibold tracking-[-0.04em] text-[#F2F2F5]">
             Chat History
           </h1>
-          <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
-            Conversations are stored locally in this browser session and are not synced across
-            devices.
+          <p className="mt-1 text-sm text-[rgba(242,242,245,0.64)]">
+            Conversations are stored locally in this browser.
           </p>
         </div>
 
@@ -92,66 +79,66 @@ export function HistoryView({
           <button
             type="button"
             onClick={onNewConversation}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F9D92] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0C8077]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#F2F2F5] px-4 py-2 text-xs font-medium text-[#07050C] transition-opacity hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
-            New Chat
+            New question
           </button>
           {conversations.length > 0 && (
             <button
               type="button"
               onClick={onRequestClearAll}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#DC2626] transition-colors hover:bg-red-50 dark:border-red-900/60 dark:bg-[#112132] dark:text-red-300 dark:hover:bg-red-950/30"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(255,111,160,0.3)] bg-[rgba(255,111,160,0.08)] px-3.5 py-2 text-xs font-medium text-[#FF6FA0] transition-colors hover:bg-[rgba(255,111,160,0.16)]"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Clear All
+              Clear all
             </button>
           )}
         </div>
       </div>
 
       <div className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[rgba(242,242,245,0.4)]" />
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search conversations or message contents..."
+          placeholder="Search conversations or messages…"
           aria-label="Search chat history"
-          className="w-full rounded-xl border border-[#E5EAF0] bg-white py-2.5 pl-10 pr-4 text-sm text-[#102A43] placeholder:text-[#94A3B8] focus:border-[#0F9D92] focus:outline-none dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100"
+          className="glass-surface w-full rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#F2F2F5] placeholder:text-[rgba(242,242,245,0.4)] focus:border-[rgba(201,184,255,0.4)] focus:outline-none"
         />
       </div>
 
       {grouped.length === 0 ? (
-        <div className="rounded-2xl border border-[#E5EAF0] bg-white p-12 text-center dark:border-[#1E344A] dark:bg-[#112132]">
-          <MessageSquare className="mx-auto h-8 w-8 text-[#94A3B8]" />
-          <p className="mt-3 font-display text-sm font-bold text-[#102A43] dark:text-slate-100">
+        <div className="glass-surface rounded-2xl p-12 text-center">
+          <MessageSquare className="mx-auto h-7 w-7 text-[rgba(242,242,245,0.4)]" />
+          <p className="mt-3 text-sm font-medium text-[#F2F2F5]">
             {search ? 'No matching conversations' : 'No saved conversations yet'}
           </p>
-          <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
+          <p className="mt-1 text-xs text-[rgba(242,242,245,0.56)]">
             {search
-              ? 'Try searching for a different medical topic or keyword.'
-              : 'Start a conversation with MediChat to review it here later.'}
+              ? 'Try a different keyword or topic.'
+              : 'Ask MediChat a question to see it here later.'}
           </p>
           {!search && (
             <button
               type="button"
               onClick={onNewConversation}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0F9D92] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0C8077]"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#F2F2F5] px-4 py-2 text-xs font-medium text-[#07050C] hover:opacity-90"
             >
               <Plus className="h-4 w-4" />
-              Start Conversation
+              Start a question
             </button>
           )}
         </div>
       ) : (
         <div className="space-y-5">
           {grouped.map((group) => (
-            <div key={group.label} className="space-y-2.5">
-              <h2 className="text-xs font-bold tracking-wider text-[#64748B] uppercase dark:text-slate-400">
+            <div key={group.label} className="space-y-2">
+              <h2 className="px-1 text-xs font-medium text-[rgba(242,242,245,0.48)]">
                 {group.label}
               </h2>
-              <div className="divide-y divide-[#E5EAF0] overflow-hidden rounded-2xl border border-[#E5EAF0] bg-white dark:divide-[#1E344A] dark:border-[#1E344A] dark:bg-[#112132]">
+              <div className="glass-surface divide-y divide-[rgba(242,242,245,0.08)] overflow-hidden rounded-2xl">
                 {group.items.map((conv) => {
                   const isActive = conv.id === activeConversationId;
                   const isEditing = editingId === conv.id;
@@ -166,9 +153,7 @@ export function HistoryView({
                     <div
                       key={conv.id}
                       className={`flex flex-col gap-3 px-5 py-4 transition-colors sm:flex-row sm:items-center sm:justify-between ${
-                        isActive
-                          ? 'bg-[#E7F5F2]/60 dark:bg-teal-950/30'
-                          : 'hover:bg-[#F8FAFC] dark:hover:bg-[#0E1D2D]'
+                        isActive ? 'bg-[rgba(201,184,255,0.08)]' : 'hover:bg-white/[0.03]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
@@ -185,12 +170,12 @@ export function HistoryView({
                               autoFocus
                               value={editingText}
                               onChange={(e) => setEditingText(e.target.value)}
-                              className="flex-1 rounded-lg border border-[#0F9D92] bg-white px-3 py-1.5 text-sm text-[#102A43] focus:outline-none dark:bg-[#0D1A28] dark:text-slate-100"
+                              className="flex-1 rounded-lg border border-[rgba(201,184,255,0.45)] bg-[rgba(7,5,12,0.7)] px-3 py-1.5 text-sm text-[#F2F2F5] focus:outline-none"
                             />
                             <button
                               type="submit"
                               aria-label="Save title"
-                              className="rounded-lg bg-[#0F9D92] p-1.5 text-white hover:bg-[#0C8077]"
+                              className="rounded-lg bg-[#F2F2F5] p-1.5 text-[#07050C]"
                             >
                               <Check className="h-4 w-4" />
                             </button>
@@ -202,16 +187,16 @@ export function HistoryView({
                             className="block w-full text-left"
                           >
                             <div className="flex items-center gap-2">
-                              <p className="truncate font-display text-sm font-semibold text-[#102A43] dark:text-slate-100">
+                              <p className="truncate text-sm font-medium text-[#F2F2F5]">
                                 {conv.title}
                               </p>
                               {isActive && (
-                                <span className="font-mono text-[10px] font-semibold text-[#0F9D92] dark:text-teal-300">
-                                  · Active
+                                <span className="font-mono text-[10px] text-[#C9B8FF]">
+                                  · active
                                 </span>
                               )}
                             </div>
-                            <p className="mt-1 font-mono text-[11px] text-[#64748B] tabular-nums dark:text-slate-400">
+                            <p className="mt-1 font-mono text-[11px] text-[rgba(242,242,245,0.48)] tabular-nums">
                               {formatted} · {conv.messages.length} message
                               {conv.messages.length === 1 ? '' : 's'}
                             </p>
@@ -220,11 +205,11 @@ export function HistoryView({
                       </div>
 
                       {!isEditing && (
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => onSelectConversation(conv.id)}
-                            className="rounded-lg border border-[#E5EAF0] bg-white px-3 py-1.5 text-xs font-semibold text-[#102A43] hover:border-[#0F9D92] hover:bg-[#E7F5F2] dark:border-[#1E344A] dark:bg-[#0D1A28] dark:text-slate-100 dark:hover:bg-teal-950/50"
+                            className="rounded-lg border border-[rgba(242,242,245,0.12)] px-3 py-1.5 text-xs font-medium text-[#F2F2F5] hover:border-[rgba(201,184,255,0.35)] hover:bg-white/[0.05]"
                           >
                             Open
                           </button>
@@ -235,7 +220,7 @@ export function HistoryView({
                               setEditingText(conv.title);
                             }}
                             aria-label={`Rename ${conv.title}`}
-                            className="rounded-lg border border-[#E5EAF0] p-1.5 text-[#64748B] hover:bg-slate-100 hover:text-[#102A43] dark:border-[#1E344A] dark:text-slate-300 dark:hover:bg-slate-800"
+                            className="rounded-lg border border-[rgba(242,242,245,0.12)] p-1.5 text-[rgba(242,242,245,0.58)] hover:bg-white/10 hover:text-[#F2F2F5]"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -243,7 +228,7 @@ export function HistoryView({
                             type="button"
                             onClick={() => onRequestDeleteConversation(conv)}
                             aria-label={`Delete ${conv.title}`}
-                            className="rounded-lg border border-[#E5EAF0] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-[#DC2626] dark:border-[#1E344A] dark:text-slate-300 dark:hover:bg-red-950/40 dark:hover:text-red-300"
+                            className="rounded-lg border border-[rgba(242,242,245,0.12)] p-1.5 text-[rgba(242,242,245,0.58)] hover:border-[rgba(255,111,160,0.4)] hover:bg-[rgba(255,111,160,0.14)] hover:text-[#FF6FA0]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>

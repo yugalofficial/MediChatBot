@@ -1,79 +1,48 @@
-import React, { useEffect, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import {
-  Activity,
-  AlertCircle,
-  BookOpen,
-  Check,
-  CheckCircle2,
-  Copy,
-  FileSearch,
-  FolderOpen,
-  Heart,
-  Lightbulb,
-  PlusCircle,
-  RefreshCw,
-  Search,
-  Send,
-  ShieldCheck,
-  Stethoscope,
-  Zap,
-} from 'lucide-react';
-import {
-  KnowledgeBooksIllustration,
-  MediChatLogoMark,
-  WelcomeMedicalIllustration,
-} from './MediChatBrand';
-import { SourceCitations, SourceDetailsInspector } from './CitationsPanel';
-import { StatsStrip } from './StatsStrip';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, Menu, RotateCcw, Search } from 'lucide-react';
+import { ComposerPill } from './ComposerPill';
+import { StreamAnswer } from './StreamAnswer';
 import type {
-  ActiveView,
   ChatMessage,
   Conversation,
   HealthStatus,
   KnowledgeBaseStats,
-  SourcePassage,
 } from '../types/medichat';
 
-const SUGGESTED_PROMPTS = [
+const SUGGESTION_CARDS = [
   {
-    text: 'Explain the key concepts of hypertension.',
-    icon: Heart,
-    color: 'text-[#0F9D92] dark:text-teal-300',
+    title: 'Hypertension fundamentals',
+    prompt: 'Explain the key concepts of hypertension.',
   },
   {
-    text: 'Summarize cardiovascular risk factors.',
-    icon: Activity,
-    color: 'text-[#2563EB] dark:text-blue-300',
+    title: 'Cardiovascular risk factors',
+    prompt: 'Summarize cardiovascular risk factors.',
   },
   {
-    text: 'What do the available documents say about diabetes?',
-    icon: FileSearch,
-    color: 'text-[#0F9D92] dark:text-teal-300',
-  },
-  {
-    text: 'Find references related to diagnostic procedures.',
-    icon: Stethoscope,
-    color: 'text-[#2563EB] dark:text-sky-300',
+    title: 'Diabetes overview',
+    prompt: 'What do the documents say about diabetes?',
   },
 ];
 
+const GREETING_WORDS = ['What', 'do', 'you', 'want', 'to', 'know?'];
+
 interface ChatWorkspaceProps {
   conversation: Conversation | null;
-  isLoading: boolean;
-  loadingStage: 'retrieving' | 'generating';
-  topK: number;
+  isThinking: boolean;
+  liveThinkingText: string;
+  streamingMessageId: string | null;
+  stopSignal: number;
   showTimestamps: boolean;
   stats: KnowledgeBaseStats | null;
-  statsLoading: boolean;
   health: HealthStatus | null;
   onSendMessage: (prompt: string) => void;
-  onNewConversation: () => void;
-  onNavigateView: (view: ActiveView) => void;
-  onRefreshKb: () => void;
+  onStop: () => void;
+  onStreamComplete: (messageId: string, stopped: boolean) => void;
   onInspectPage: (source: string, page: number) => void;
   onSearchCorpusFallback: (query: string) => void;
   onCopyText: (text: string) => void;
+  onOpenMobileSidebar: () => void;
+  onOpenVoice: () => void;
 }
 
 function formatMessageTime(iso: string): string {
@@ -84,546 +53,296 @@ function formatMessageTime(iso: string): string {
 
 export function ChatWorkspace({
   conversation,
-  isLoading,
-  loadingStage,
-  topK,
+  isThinking,
+  liveThinkingText,
+  streamingMessageId,
+  stopSignal,
   showTimestamps,
   stats,
-  statsLoading,
   health,
   onSendMessage,
-  onNewConversation,
-  onNavigateView,
-  onRefreshKb,
+  onStop,
+  onStreamComplete,
   onInspectPage,
   onSearchCorpusFallback,
   onCopyText,
+  onOpenMobileSidebar,
+  onOpenVoice,
 }: ChatWorkspaceProps) {
   const [composerValue, setComposerValue] = useState('');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [inspectedPassages, setInspectedPassages] = useState<SourcePassage[] | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
+  const pinnedRef = useRef(true);
 
   const messages: ChatMessage[] = conversation?.messages ?? [];
-
-  useEffect(() => {
-    setInspectedPassages(null);
-  }, [conversation?.id]);
-
-  useEffect(() => {
-    if (messages.length > 0 || isLoading) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }, [messages.length, isLoading]);
-
-  function autoResize() {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
-  }
-
-  function submitCurrent() {
-    const trimmed = composerValue.trim();
-    if (!trimmed || isLoading) return;
-    onSendMessage(trimmed);
-    setComposerValue('');
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-    }
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      submitCurrent();
-    }
-  }
-
-  function handleCopy(id: string, content: string) {
-    onCopyText(content);
-    setCopiedId(id);
-    window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1800);
-  }
-
+  const isBusy = isThinking || streamingMessageId !== null;
+  const isFresh = messages.length === 0 && !isThinking;
   const kbUnavailable = health !== null && health.vectorDbStatus !== 'Active';
 
-  return (
-    <div className="space-y-4">
-      {/* Real-Data KPI Row */}
-      <StatsStrip stats={stats} loading={statsLoading} />
+  const scrollToBottomIfPinned = useCallback(() => {
+    const el = logRef.current;
+    if (!el || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, []);
 
-      {/* Two-Column Main Chat + Right Context Panel */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* Main Conversational Card */}
-        <section
-          aria-label="Conversation workspace"
-          className="flex min-h-[600px] flex-col overflow-hidden rounded-2xl border border-[#E5EAF0] bg-white shadow-[0_1px_3px_rgba(16,42,67,0.04)] xl:col-span-9 dark:border-[#1E344A] dark:bg-[#112132]"
+  const handleLogScroll = useCallback(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    pinnedRef.current = distanceFromBottom <= 140;
+  }, []);
+
+  useEffect(() => {
+    if (!isFresh) {
+      pinnedRef.current = true;
+      scrollToBottomIfPinned();
+    }
+  }, [conversation?.id, isFresh, messages.length, isThinking, scrollToBottomIfPinned]);
+
+  function handleSend() {
+    const trimmed = composerValue.trim();
+    if (!trimmed || isBusy || kbUnavailable) return;
+    setComposerValue('');
+    pinnedRef.current = true;
+    onSendMessage(trimmed);
+  }
+
+  function handleSuggestionClick(prompt: string) {
+    if (isBusy || kbUnavailable) return;
+    pinnedRef.current = true;
+    onSendMessage(prompt);
+  }
+
+  function handleCardPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    e.currentTarget.style.setProperty('--mx', `${x}px`);
+    e.currentTarget.style.setProperty('--my', `${y}px`);
+  }
+
+  function findPreviousUserPrompt(index: number): string | undefined {
+    for (let i = index - 1; i >= 0; i--) {
+      if (messages[i]?.role === 'user') return messages[i].content;
+    }
+    return undefined;
+  }
+
+  const corpusLead = stats
+    ? `MediChat answers from ${stats.totalChunks.toLocaleString()} indexed passages across ${stats.totalPages} medical reference pages, and shows which ones.`
+    : 'MediChat answers from indexed medical reference documents, and shows which pages support each reply.';
+
+  return (
+    <div className="relative h-full w-full min-w-0">
+      {/* Mobile menu trigger (only under 820px) */}
+      <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center min-[820px]:hidden">
+        <button
+          type="button"
+          onClick={onOpenMobileSidebar}
+          aria-label="Open navigation menu"
+          className="glass-surface pointer-events-auto inline-flex h-9 w-9 items-center justify-center rounded-xl text-[rgba(242,242,245,0.84)] hover:text-[#F2F2F5]"
         >
-          {/* Welcome Hero Banner */}
-          <div className="welcome-gradient relative flex items-center justify-between gap-4 border-b border-[#DCECE9] px-5 py-5 sm:px-7 dark:border-[#1E344A]">
-            <div className="relative z-10 max-w-xl">
-              <h1 className="text-balance font-display text-xl font-bold tracking-tight text-[#102A43] sm:text-2xl dark:text-slate-50">
-                Your Medical Knowledge, Within Reach.
-              </h1>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#475569] dark:text-slate-300">
-                Ask questions about your medical documents and get clear, context-grounded answers
-                with transparent source references.
+          <Menu className="h-4 w-4" />
+        </button>
+      </div>
+
+      {isFresh ? (
+        <section className="main-fresh quiet-scroll" aria-label="Start a new question">
+          {/* Row 1: Kinetic greeting */}
+          <div className="flex w-full flex-col items-center justify-end self-end pb-8 pt-10 text-center">
+            <h1 className="hero-greeting max-w-[780px] text-balance text-[#F2F2F5]">
+              {GREETING_WORDS.map((word, idx) => (
+                <span key={`${word}-${idx}`} className="hero-word-clip mr-[0.22em] last:mr-0">
+                  <span
+                    className="hero-word"
+                    style={{ animationDelay: `${idx * 55}ms` }}
+                  >
+                    {word}
+                  </span>
+                </span>
+              ))}
+            </h1>
+            <p
+              className="blur-settle mt-4 max-w-[540px] text-[15px] leading-relaxed text-[rgba(242,242,245,0.64)] sm:text-[16px]"
+              style={{ animationDelay: '220ms' }}
+            >
+              {corpusLead}
+            </p>
+            {kbUnavailable && (
+              <p className="mt-4 inline-flex items-center gap-2 rounded-xl border border-[rgba(255,111,160,0.35)] bg-[rgba(255,111,160,0.1)] px-4 py-2 text-xs text-[#F2F2F5]">
+                <AlertCircle className="h-4 w-4 shrink-0 text-[#FF6FA0]" />
+                Knowledge base index is currently unavailable.
               </p>
-            </div>
-            <div className="hidden h-24 w-56 shrink-0 md:block">
-              <WelcomeMedicalIllustration />
-            </div>
+            )}
           </div>
 
-          {/* Suggested Prompts Band (Always accessible when chat is empty, compact prompt bar otherwise) */}
-          {messages.length === 0 && (
-            <div className="border-b border-[#E5EAF0] bg-[#F1FAF9] px-5 py-4 sm:px-7 dark:border-[#1E344A] dark:bg-[#0D212B]">
-              <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-[#102A43] dark:text-teal-100">
-                <Lightbulb className="h-4 w-4 text-amber-500" />
-                <span>Try asking:</span>
-              </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                {SUGGESTED_PROMPTS.map((item) => {
-                  const Icon = item.icon;
+          {/* Row 2: Centered glass composer pill (view-transition-name: composer) */}
+          <div className="mx-auto w-full max-w-[760px]">
+            <ComposerPill
+              value={composerValue}
+              onChange={setComposerValue}
+              onSend={handleSend}
+              onStop={onStop}
+              onOpenVoice={onOpenVoice}
+              isBusy={isBusy}
+              disabled={kbUnavailable}
+              placeholder="Ask anything about your medical documents…"
+            />
+          </div>
+
+          {/* Row 3: Three pointer-lit suggestion cards */}
+          <div
+            className="blur-settle mx-auto grid w-full max-w-[760px] grid-cols-1 gap-3 self-start pt-8 sm:grid-cols-3"
+            style={{ animationDelay: '340ms' }}
+          >
+            {SUGGESTION_CARDS.map((card) => (
+              <button
+                key={card.prompt}
+                type="button"
+                disabled={isBusy || kbUnavailable}
+                onPointerMove={handleCardPointerMove}
+                onClick={() => handleSuggestionClick(card.prompt)}
+                className="suggestion-card flex flex-col items-start px-4 py-3.5 text-left disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span className="relative z-10 text-[13px] font-medium text-[#F2F2F5]">
+                  {card.title}
+                </span>
+                <span className="relative z-10 mt-1 text-[12px] leading-snug text-[rgba(242,242,245,0.64)]">
+                  {card.prompt}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className="main-conversation" aria-label="Conversation">
+          {/* Scrolling message log */}
+          <div
+            ref={logRef}
+            role="log"
+            aria-live="off"
+            onScroll={handleLogScroll}
+            className="quiet-scroll flex-1 overflow-y-auto px-4 pb-6 pt-14 min-[820px]:pt-10"
+          >
+            <div className="mx-auto w-full max-w-[760px] space-y-7">
+              {messages.map((msg, idx) => {
+                if (msg.role === 'user') {
                   return (
-                    <button
-                      key={item.text}
-                      type="button"
-                      disabled={isLoading || kbUnavailable}
-                      onClick={() => onSendMessage(item.text)}
-                      className="flex items-start gap-2.5 rounded-xl border border-[#D4E7E4] bg-white px-3.5 py-3 text-left text-xs font-medium leading-snug text-[#172B4D] shadow-[0_1px_2px_rgba(16,42,67,0.02)] transition-all hover:-translate-y-0.5 hover:border-[#0F9D92] hover:bg-[#F7FCFB] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#21424E] dark:bg-[#112636] dark:text-slate-100 dark:hover:border-teal-400 dark:hover:bg-[#153145]"
-                    >
-                      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${item.color}`} />
-                      <span>{item.text}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Knowledge Base Unavailable Banner */}
-          {kbUnavailable && (
-            <div
-              role="alert"
-              className="mx-5 mt-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#DC2626] dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-            >
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-              <div>
-                <p className="font-semibold">Knowledge base unavailable</p>
-                <p className="mt-0.5 text-xs">
-                  The indexed medical knowledge store could not be loaded. Check server logs or
-                  verify data/knowledge_base.json.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Messages Scroll Area */}
-          <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-7">
-            {messages.length === 0 && !isLoading && (
-              <div className="flex h-full min-h-[200px] flex-col items-center justify-center py-6 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E7F5F2] text-[#0F9D92] dark:bg-teal-950/60 dark:text-teal-300">
-                  <BookOpen className="h-6 w-6" />
-                </div>
-                <p className="mt-3 font-display text-sm font-semibold text-[#102A43] dark:text-slate-100">
-                  Grounded strictly in your indexed medical references
-                </p>
-                <p className="mt-1 max-w-md text-xs leading-relaxed text-[#64748B] dark:text-slate-400">
-                  {stats
-                    ? `${stats.totalChunks.toLocaleString()} searchable chunks across ${stats.totalPages} pages are loaded and ready. Responses always cite verifiable source pages.`
-                    : 'Loading indexed medical documents...'}
-                </p>
-                {health && !health.llmConfigured && (
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[#D97706]" />
-                    <span>
-                      LLM API key not detected. Configure{' '}
-                      <code className="font-mono font-semibold">GROQ_API_KEY</code> or{' '}
-                      <code className="font-mono font-semibold">GEMINI_API_KEY</code> in Settings
-                      &gt; Secrets, or browse passages directly.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateView('kb')}
-                      className="font-semibold underline underline-offset-2 hover:text-amber-950 dark:hover:text-white"
-                    >
-                      Open Corpus Search
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {messages.map((msg) => {
-              if (msg.role === 'user') {
-                return (
-                  <div key={msg.id} className="flex items-start justify-end gap-3">
-                    <div className="max-w-[85%] sm:max-w-[75%]">
-                      <div className="rounded-2xl rounded-tr-sm border border-[#CBE6E1] bg-[#E7F5F2] px-4 py-3 text-sm leading-relaxed text-[#102A43] dark:border-teal-800/70 dark:bg-[#133840] dark:text-slate-50">
+                    <div key={msg.id} className="msg-enter flex flex-col items-end">
+                      <div className="glass-surface max-w-[85%] rounded-[20px] rounded-br-[4px] border-[rgba(201,184,255,0.2)] bg-[rgba(123,92,255,0.16)] px-4 py-3 text-[15px] leading-relaxed text-[#F2F2F5] sm:max-w-[78%]">
                         <p className="whitespace-pre-wrap">{msg.content}</p>
                       </div>
                       {showTimestamps && (
-                        <div className="mt-1 flex items-center justify-end gap-1.5 pr-1 text-[11px] text-[#64748B] tabular-nums dark:text-slate-400">
-                          <span>{formatMessageTime(msg.timestamp)}</span>
-                        </div>
+                        <span className="mt-1.5 pr-1 text-[11px] text-[rgba(242,242,245,0.44)] tabular-nums">
+                          {formatMessageTime(msg.timestamp)}
+                        </span>
                       )}
                     </div>
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#102A43] text-xs font-bold text-white dark:bg-[#0F9D92]">
-                      Y
-                    </div>
-                  </div>
-                );
-              }
+                  );
+                }
 
-              // Assistant Missing-Key / Static Hosting State (honest notice + real retrieved passages)
-              if (msg.status === 'key_missing') {
-                return (
-                  <div key={msg.id} className="flex items-start gap-2.5 sm:gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E7F5F2] shadow-sm sm:h-9 sm:w-9 dark:bg-teal-950/60">
-                      <MediChatLogoMark className="h-5 w-5 sm:h-6 sm:w-6" />
-                    </div>
-                    <div className="min-w-0 max-w-full flex-1 sm:max-w-[90%]">
-                      <div className="rounded-2xl rounded-tl-sm border border-amber-200 bg-amber-50/75 p-3.5 sm:p-5 dark:border-amber-900/60 dark:bg-amber-950/25">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
-                          <AlertCircle className="h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400" />
-                          <span>Retrieved source passages (AI synthesis offline)</span>
-                        </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-amber-900/90 dark:text-amber-100/90">
+                // Hard error state (non-keyless / unexpected failure)
+                if (msg.status === 'error') {
+                  const retryPrompt = msg.failedQuery ?? findPreviousUserPrompt(idx);
+                  return (
+                    <div key={msg.id} className="msg-enter space-y-3 text-[15px]">
+                      <div className="flex items-start gap-2.5 text-[#F2F2F5]">
+                        <AlertCircle className="mt-1 h-4 w-4 shrink-0 text-[#FF6FA0]" />
+                        <p className="leading-relaxed text-[rgba(242,242,245,0.88)]">
                           {msg.errorText || msg.content}
                         </p>
-
-                        {msg.sourceDocuments && msg.sourceDocuments.length > 0 && (
-                          <SourceCitations
-                            passages={msg.sourceDocuments}
-                            onViewDetails={() => setInspectedPassages(msg.sourceDocuments!)}
-                            onInspectPage={onInspectPage}
-                          />
-                        )}
-
-                        {msg.failedQuery && (
-                          <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onSearchCorpusFallback(msg.failedQuery!)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F9D92] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F9D92] transition-colors hover:bg-[#E7F5F2] dark:bg-[#112132] dark:text-teal-300"
-                            >
-                              <Search className="h-3.5 w-3.5" />
-                              Explore in Corpus Search
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onSendMessage(msg.failedQuery!)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-50 dark:border-amber-800 dark:bg-[#112132] dark:text-amber-200"
-                            >
-                              <RefreshCw className="h-3 w-3" />
-                              Retry
-                            </button>
-                          </div>
-                        )}
                       </div>
+                      {retryPrompt && (
+                        <div className="flex flex-wrap items-center gap-2 pl-6 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => onSearchCorpusFallback(retryPrompt)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[rgba(242,242,245,0.14)] px-3 py-1.5 font-medium text-[#F2F2F5] transition-colors hover:border-[rgba(201,184,255,0.4)] hover:bg-[rgba(42,35,56,0.42)]"
+                          >
+                            <Search className="h-3.5 w-3.5 text-[#C9B8FF]" />
+                            Search matching passages
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSendMessage(retryPrompt)}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium text-[rgba(242,242,245,0.68)] transition-colors hover:bg-white/8 hover:text-[#F2F2F5]"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Try again
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                );
-              }
+                  );
+                }
 
-              // Assistant Error State
-              if (msg.status === 'error') {
+                // Assistant plain text on page (no bubble, no avatar circle)
+                const shouldStream = streamingMessageId === msg.id;
+                const retryPrompt = msg.failedQuery ?? findPreviousUserPrompt(idx);
+                const headerNote =
+                  msg.status === 'key_missing'
+                    ? 'Passage retrieval mode · Live AI synthesis requires an API key'
+                    : msg.provider
+                      ? `${msg.provider}${msg.latencyMs !== undefined ? ` · ${msg.latencyMs} ms` : ''}`
+                      : undefined;
+
                 return (
-                  <div key={msg.id} className="flex items-start gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F5F2] dark:bg-teal-950/60">
-                      <MediChatLogoMark className="h-6 w-6" />
-                    </div>
-                    <div className="max-w-[90%] flex-1 rounded-2xl border border-red-200 bg-red-50/80 p-4 dark:border-red-900/60 dark:bg-red-950/30">
-                      <div className="flex items-center gap-2 text-sm font-semibold text-[#DC2626] dark:text-red-300">
-                        <AlertCircle className="h-4 w-4 shrink-0" />
-                        <span>Unable to generate answer</span>
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-red-800 dark:text-red-200">
-                        {msg.errorText || msg.content}
-                      </p>
-                      {msg.failedQuery && (
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onSearchCorpusFallback(msg.failedQuery!)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F9D92] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F9D92] transition-colors hover:bg-[#E7F5F2] dark:bg-[#112132] dark:text-teal-300 dark:hover:bg-teal-950/60"
-                          >
-                            <Search className="h-3.5 w-3.5" />
-                            Search matching passages directly
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSendMessage(msg.failedQuery!)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:bg-[#112132] dark:text-red-300"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            Retry
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              }
-
-              // Assistant Normal or No-Context State
-              const isNoContext = msg.status === 'no_context';
-              return (
-                <div key={msg.id} className="flex items-start gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F5F2] shadow-sm dark:bg-teal-950/60">
-                    <MediChatLogoMark className="h-6 w-6" />
-                  </div>
-                  <div className="min-w-0 max-w-[92%] flex-1 sm:max-w-[88%]">
-                    <div
-                      className={`rounded-2xl rounded-tl-sm border p-4 sm:p-5 ${
-                        isNoContext
-                          ? 'border-amber-200 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-950/20'
-                          : 'border-[#E5EAF0] bg-white shadow-[0_1px_2px_rgba(16,42,67,0.03)] dark:border-[#1E344A] dark:bg-[#0E1D2D]'
-                      }`}
-                    >
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-display text-xs font-bold text-[#102A43] dark:text-white">
-                            MediChat
-                          </span>
-                          {msg.provider && (
-                            <span className="font-mono text-[10px] text-[#64748B] tabular-nums dark:text-slate-400">
-                              {msg.provider}
-                              {msg.latencyMs !== undefined ? ` · ${msg.latencyMs} ms` : ''}
-                            </span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(msg.id, msg.content)}
-                          aria-label="Copy response"
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#64748B] transition-colors hover:bg-slate-100 hover:text-[#102A43] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
-                        >
-                          {copiedId === msg.id ? (
-                            <>
-                              <Check className="h-3 w-3 text-[#16A34A]" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              Copy
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      <div className="markdown-prose text-sm leading-relaxed text-[#172B4D] dark:text-slate-200">
-                        <ReactMarkdown>{msg.content}</ReactMarkdown>
-                      </div>
-
-                      {msg.sourceDocuments && msg.sourceDocuments.length > 0 && (
-                        <SourceCitations
-                          passages={msg.sourceDocuments}
-                          onViewDetails={() => setInspectedPassages(msg.sourceDocuments!)}
-                          onInspectPage={onInspectPage}
-                        />
-                      )}
-                    </div>
-
-                    {showTimestamps && (
-                      <p className="mt-1 pl-1 text-[11px] text-[#64748B] tabular-nums dark:text-slate-400">
+                  <div key={msg.id} className="msg-enter">
+                    <StreamAnswer
+                      text={msg.content}
+                      shouldStream={shouldStream}
+                      stopSignal={stopSignal}
+                      thoughtSteps={msg.thoughtSteps}
+                      thoughtDurationMs={msg.thoughtDurationMs}
+                      sources={msg.sourceDocuments ?? []}
+                      stoppedInitially={msg.stopped}
+                      headerNote={headerNote}
+                      onStreamProgress={scrollToBottomIfPinned}
+                      onStreamComplete={(stopped) => onStreamComplete(msg.id, stopped)}
+                      onCopy={onCopyText}
+                      onRetry={retryPrompt ? () => onSendMessage(retryPrompt) : undefined}
+                      onInspectPage={onInspectPage}
+                    />
+                    {showTimestamps && !shouldStream && (
+                      <p className="mt-2 text-[11px] text-[rgba(242,242,245,0.44)] tabular-nums">
                         {formatMessageTime(msg.timestamp)}
                       </p>
                     )}
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
 
-            {/* Loading Indicator */}
-            {isLoading && (
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E7F5F2] dark:bg-teal-950/60">
-                  <MediChatLogoMark className="h-6 w-6" />
+              {/* Live thinking state: single pulsing dot + shimmering text */}
+              {isThinking && (
+                <div className="msg-enter flex items-center gap-3 py-1" role="status" aria-live="polite">
+                  <span className="thinking-dot shrink-0" aria-hidden="true" />
+                  <span className="thinking-shimmer text-[15px] font-medium">
+                    {liveThinkingText}
+                  </span>
                 </div>
-                <div className="rounded-2xl rounded-tl-sm border border-[#E5EAF0] bg-[#F8FAFC] px-4 py-3.5 dark:border-[#1E344A] dark:bg-[#0E1D2D]">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex items-center gap-1" aria-hidden="true">
-                      <span className="typing-dot h-2 w-2 rounded-full bg-[#0F9D92]" />
-                      <span className="typing-dot h-2 w-2 rounded-full bg-[#0F9D92]" />
-                      <span className="typing-dot h-2 w-2 rounded-full bg-[#0F9D92]" />
-                    </div>
-                    <span className="text-xs font-medium text-[#64748B] dark:text-slate-300">
-                      {loadingStage === 'retrieving'
-                        ? `Retrieving top-${topK} relevant medical passages...`
-                        : 'Synthesizing citation-grounded response...'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div ref={bottomRef} />
+              )}
+            </div>
           </div>
 
-          {/* Chat Input Composer */}
-          <div className="border-t border-[#E5EAF0] bg-white px-4 pb-3.5 pt-3 sm:px-6 dark:border-[#1E344A] dark:bg-[#112132]">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitCurrent();
-              }}
-              className="flex items-end gap-2 rounded-2xl border border-[#CBD5E1] bg-[#F8FAFC] p-2 transition-colors focus-within:border-[#0F9D92] focus-within:bg-white dark:border-[#243E57] dark:bg-[#0D1A28] dark:focus-within:border-teal-400"
-            >
-              <textarea
-                ref={textareaRef}
-                rows={1}
+          {/* Pinned bottom composer dock */}
+          <div className="shrink-0 px-4 pb-4 pt-2">
+            <div className="mx-auto w-full max-w-[760px]">
+              <ComposerPill
                 value={composerValue}
-                onChange={(e) => {
-                  setComposerValue(e.target.value);
-                  autoResize();
-                }}
-                onKeyDown={handleKeyDown}
-                disabled={isLoading || kbUnavailable}
-                placeholder="Ask a question about your medical documents..."
-                aria-label="Ask a question about your medical documents"
-                className="max-h-[150px] min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-[#102A43] placeholder:text-[#94A3B8] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:text-slate-100 dark:placeholder:text-slate-500"
+                onChange={setComposerValue}
+                onSend={handleSend}
+                onStop={onStop}
+                onOpenVoice={onOpenVoice}
+                isBusy={isBusy}
+                disabled={kbUnavailable}
+                placeholder="Ask a follow-up question…"
               />
-              <button
-                type="submit"
-                disabled={isLoading || kbUnavailable || !composerValue.trim()}
-                aria-label="Send message"
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0F9D92] text-white transition-colors hover:bg-[#0C8077] disabled:cursor-not-allowed disabled:opacity-40 sm:h-10 sm:w-10"
-              >
-                <Send className="h-4 w-4" />
-              </button>
-            </form>
-
-            <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[11px] text-[#64748B] dark:text-slate-400">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0F9D92] dark:text-teal-400" />
-              <span>
-                MediChat provides information from available documents and is not a substitute for
-                professional medical advice.
-              </span>
-            </p>
+              <p className="mt-2.5 text-center text-[11px] text-[rgba(242,242,245,0.44)]">
+                MediChat answers from indexed medical documents — not a substitute for professional medical advice.
+              </p>
+            </div>
           </div>
         </section>
-
-        {/* Right Contextual Panel */}
-        <aside className="space-y-4 xl:col-span-3" aria-label="Knowledge base context panel">
-          {inspectedPassages ? (
-            <SourceDetailsInspector
-              passages={inspectedPassages}
-              onBack={() => setInspectedPassages(null)}
-              onInspectPage={onInspectPage}
-            />
-          ) : (
-            <>
-              {/* Medical Knowledge Base Summary Card */}
-              <div className="rounded-2xl border border-[#E5EAF0] bg-white p-5 shadow-[0_1px_2px_rgba(16,42,67,0.03)] dark:border-[#1E344A] dark:bg-[#112132]">
-                <div className="flex items-start gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400">
-                    <BookOpen className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h2 className="font-display text-sm font-bold text-[#102A43] dark:text-slate-100">
-                      Medical Knowledge Base
-                    </h2>
-                    <p className="mt-0.5 text-xs leading-relaxed text-[#64748B] dark:text-slate-400">
-                      Explore the documents powering your AI assistant.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="my-4">
-                  <KnowledgeBooksIllustration />
-                </div>
-
-                <ul className="space-y-2 text-xs font-medium text-[#172B4D] dark:text-slate-200">
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
-                    <span className="tabular-nums">
-                      {stats ? `${stats.totalDocuments} Medical PDF Document${stats.totalDocuments === 1 ? '' : 's'}` : 'Loading documents...'}
-                    </span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
-                    <span className="tabular-nums">
-                      {stats ? `${stats.totalChunks.toLocaleString()} Knowledge Chunks` : 'Loading chunks...'}
-                    </span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
-                    <span>{stats?.retrieverEngine ?? 'FAISS Vector Database'}</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircle2
-                      className={`h-4 w-4 shrink-0 ${
-                        health?.vectorDbStatus === 'Active'
-                          ? 'text-[#16A34A] dark:text-emerald-400'
-                          : 'text-[#D97706]'
-                      }`}
-                    />
-                    <span>
-                      {health?.vectorDbStatus === 'Active' ? 'Ready for Search' : 'Index Unavailable'}
-                    </span>
-                  </li>
-                </ul>
-              </div>
-
-              {/* Quick Actions Card */}
-              <div className="rounded-2xl border border-[#E5EAF0] bg-white p-5 shadow-[0_1px_2px_rgba(16,42,67,0.03)] dark:border-[#1E344A] dark:bg-[#112132]">
-                <div className="mb-3 flex items-center gap-2">
-                  <Zap className="h-4 w-4 text-amber-500" />
-                  <h2 className="font-display text-sm font-bold text-[#102A43] dark:text-slate-100">
-                    Quick Actions
-                  </h2>
-                </div>
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    onClick={onNewConversation}
-                    className="flex w-full items-center gap-2.5 rounded-xl border border-[#E5EAF0] bg-[#F8FAFC] px-3.5 py-2.5 text-left text-xs font-semibold text-[#102A43] transition-colors hover:border-[#0F9D92]/60 hover:bg-[#E7F5F2] dark:border-[#1E344A] dark:bg-[#0D1A28] dark:text-slate-100 dark:hover:border-teal-500/60 dark:hover:bg-teal-950/40"
-                  >
-                    <PlusCircle className="h-4 w-4 text-[#0F9D92] dark:text-teal-300" />
-                    New Chat
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateView('documents')}
-                    className="flex w-full items-center gap-2.5 rounded-xl border border-[#E5EAF0] bg-[#F8FAFC] px-3.5 py-2.5 text-left text-xs font-semibold text-[#102A43] transition-colors hover:border-[#0F9D92]/60 hover:bg-[#E7F5F2] dark:border-[#1E344A] dark:bg-[#0D1A28] dark:text-slate-100 dark:hover:border-teal-500/60 dark:hover:bg-teal-950/40"
-                  >
-                    <FolderOpen className="h-4 w-4 text-[#2563EB] dark:text-blue-400" />
-                    View Documents
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onRefreshKb}
-                    className="flex w-full items-center gap-2.5 rounded-xl border border-[#E5EAF0] bg-[#F8FAFC] px-3.5 py-2.5 text-left text-xs font-semibold text-[#102A43] transition-colors hover:border-[#0F9D92]/60 hover:bg-[#E7F5F2] dark:border-[#1E344A] dark:bg-[#0D1A28] dark:text-slate-100 dark:hover:border-teal-500/60 dark:hover:bg-teal-950/40"
-                  >
-                    <RefreshCw className="h-4 w-4 text-[#0F9D92] dark:text-teal-300" />
-                    Refresh Index Status
-                  </button>
-                </div>
-              </div>
-
-              {/* AI Safety Notice Card */}
-              <div className="rounded-2xl border border-[#D4E7E4] bg-[#F2FAF8] p-5 dark:border-teal-900/50 dark:bg-teal-950/25">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#0F9D92] dark:text-teal-300" />
-                  <h2 className="font-display text-sm font-bold text-[#102A43] dark:text-teal-100">
-                    AI Safety Notice
-                  </h2>
-                </div>
-                <p className="mt-2.5 text-xs leading-relaxed text-[#334155] dark:text-slate-300">
-                  MediChat is an informational assistant that answers using available medical
-                  documents. It does not diagnose conditions or replace consultation with a
-                  qualified healthcare professional.
-                </p>
-              </div>
-            </>
-          )}
-        </aside>
-      </div>
+      )}
     </div>
   );
 }

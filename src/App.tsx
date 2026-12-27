@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Menu } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
-import { TopBar } from './components/TopBar';
 import { ChatWorkspace } from './components/ChatWorkspace';
 import { HistoryView } from './components/HistoryView';
 import { KnowledgeBaseView } from './components/KnowledgeBaseView';
@@ -8,6 +9,7 @@ import { DocumentLibraryView } from './components/DocumentLibraryView';
 import { SettingsView } from './components/SettingsView';
 import { AboutView } from './components/AboutView';
 import { ConfirmModal, ToastBanner, type ToastMessage } from './components/ConfirmModal';
+import { VoiceOrbModal, type VoiceAnswerResult } from './components/VoiceOrbModal';
 import { fetchHealthAndStats, sendChatQuery } from './services/api';
 import type {
   ActiveView,
@@ -15,13 +17,20 @@ import type {
   Conversation,
   HealthStatus,
   KnowledgeBaseStats,
+  SourcePassage,
 } from './types/medichat';
 
 const STORAGE_KEYS = {
   conversations: 'medichat_conversations_v1',
-  theme: 'medichat_theme_v1',
   topK: 'medichat_topk_v1',
   timestamps: 'medichat_timestamps_v1',
+};
+
+type ViewTransitionDoc = Document & {
+  startViewTransition?: (cb: () => void) => {
+    updateCallbackDone: Promise<void>;
+    finished: Promise<void>;
+  };
 };
 
 function loadStoredConversations(): Conversation[] {
@@ -40,18 +49,77 @@ function buildTitleFromPrompt(prompt: string): string {
   return cleaned.length > 44 ? `${cleaned.slice(0, 44).trim()}…` : cleaned;
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function runWithViewTransition(update: () => void): Promise<void> {
+  const doc = document as ViewTransitionDoc;
+  if (typeof doc.startViewTransition === 'function' && !prefersReducedMotion()) {
+    try {
+      const vt = doc.startViewTransition(() => {
+        flushSync(update);
+      });
+      return vt.updateCallbackDone.then(
+        () => undefined,
+        () => undefined
+      );
+    } catch {
+      update();
+      return Promise.resolve();
+    }
+  }
+  update();
+  return Promise.resolve();
+}
+
+function formatKeylessRetrievalMarkdown(
+  notice: string,
+  passages: SourcePassage[]
+): { markdown: string; deduped: SourcePassage[] } {
+  const seen = new Set<string>();
+  const deduped: SourcePassage[] = [];
+  for (const p of passages) {
+    const key = `${p.source}::${p.page ?? 'na'}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(p);
+  }
+
+  if (deduped.length === 0) {
+    return {
+      markdown: `${notice}\n\nNo matching passages were found in the indexed corpus for that query. Try a broader clinical keyword or browse the Document Library directly.`,
+      deduped,
+    };
+  }
+
+  const lines = [
+    notice,
+    '',
+    'Here are the highest-ranked passages retrieved directly from the indexed medical reference corpus:',
+    '',
+  ];
+
+  deduped.forEach((p, idx) => {
+    const num = idx + 1;
+    const pageText = typeof p.page === 'number' ? `Page ${p.page + 1}` : 'Page N/A';
+    const compactExcerpt = p.excerpt.replace(/\s+/g, ' ').trim();
+    const clipped =
+      compactExcerpt.length > 340
+        ? `${compactExcerpt.slice(0, 340).trim()}…`
+        : compactExcerpt;
+    lines.push(`- **${p.source} (${pageText})**: ${clipped} [${num}]`);
+  });
+
+  return { markdown: lines.join('\n'), deduped };
+}
+
 export function App() {
   const [activeView, setActiveView] = useState<ActiveView>('chat');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEYS.theme) === 'dark';
-    } catch {
-      return false;
-    }
-  });
 
   const [showTimestamps, setShowTimestamps] = useState<boolean>(() => {
     try {
@@ -77,8 +145,14 @@ export function App() {
     return initial.length > 0 ? initial[0].id : null;
   });
 
-  const [isLoading, setIsLoading] = useState(false);
-  const [loadingStage, setLoadingStage] = useState<'retrieving' | 'generating'>('retrieving');
+  const [isThinking, setIsThinking] = useState(false);
+  const [liveThinkingText, setLiveThinkingText] = useState('');
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [stopSignal, setStopSignal] = useState(0);
+
+  const requestSeqRef = useRef(0);
+  const activeTargetConvRef = useRef<string | null>(null);
+  const thinkingTimerRef = useRef<number | null>(null);
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [stats, setStats] = useState<KnowledgeBaseStats | null>(null);
@@ -91,26 +165,14 @@ export function App() {
 
   const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
   const [clearAllOpen, setClearAllOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const isBusy = isThinking || streamingMessageId !== null;
 
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'success') => {
     setToast({ id: Date.now(), text, tone });
   }, []);
-
-  // Sync Tailwind v4 .dark class on <html>
-  useEffect(() => {
-    const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    try {
-      localStorage.setItem(STORAGE_KEYS.theme, isDark ? 'dark' : 'light');
-    } catch {
-      // Ignore storage errors
-    }
-  }, [isDark]);
 
   useEffect(() => {
     try {
@@ -136,49 +198,124 @@ export function App() {
     }
   }, [conversations]);
 
-  const fetchBackendStatus = useCallback(async (showToastOnSuccess = false) => {
-    setStatsLoading(true);
-    try {
-      const { health: healthData, stats: statsData, mode } = await fetchHealthAndStats();
-      setHealth(healthData);
-      setStats(statsData);
-      if (showToastOnSuccess) {
-        notify(
-          mode === 'static'
-            ? 'In-browser knowledge base index refreshed.'
-            : 'Knowledge base status refreshed.'
-        );
+  const fetchBackendStatus = useCallback(
+    async (showToastOnSuccess = false) => {
+      setStatsLoading(true);
+      try {
+        const { health: healthData, stats: statsData, mode } = await fetchHealthAndStats();
+        setHealth(healthData);
+        setStats(statsData);
+        if (showToastOnSuccess) {
+          notify(
+            mode === 'static'
+              ? 'In-browser knowledge base index refreshed.'
+              : 'Knowledge base status refreshed.'
+          );
+        }
+      } catch {
+        if (showToastOnSuccess) {
+          notify('Unable to load knowledge base index.', 'error');
+        }
+      } finally {
+        setStatsLoading(false);
       }
-    } catch {
-      if (showToastOnSuccess) {
-        notify('Unable to load knowledge base index.', 'error');
-      }
-    } finally {
-      setStatsLoading(false);
-    }
-  }, [notify]);
+    },
+    [notify]
+  );
 
   useEffect(() => {
     void fetchBackendStatus(false);
   }, [fetchBackendStatus]);
 
-  const activeConversation =
-    conversations.find((c) => c.id === activeConversationId) ?? null;
+  useEffect(() => {
+    return () => {
+      if (thinkingTimerRef.current !== null) {
+        window.clearTimeout(thinkingTimerRef.current);
+      }
+    };
+  }, []);
+
+  const activeConversation = conversations.find((c) => c.id === activeConversationId) ?? null;
+
+  function cancelPendingRequest() {
+    requestSeqRef.current += 1;
+    if (thinkingTimerRef.current !== null) {
+      window.clearTimeout(thinkingTimerRef.current);
+      thinkingTimerRef.current = null;
+    }
+  }
+
+  function handleStop() {
+    if (isThinking) {
+      const targetConvId = activeTargetConvRef.current;
+      cancelPendingRequest();
+      setIsThinking(false);
+      setLiveThinkingText('');
+      if (targetConvId) {
+        const stoppedMsg: ChatMessage = {
+          id: `stopped-${Date.now()}`,
+          role: 'assistant',
+          content: '',
+          timestamp: new Date().toISOString(),
+          stopped: true,
+          status: 'ok',
+        };
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === targetConvId
+              ? { ...c, updatedAt: stoppedMsg.timestamp, messages: [...c.messages, stoppedMsg] }
+              : c
+          )
+        );
+      }
+      return;
+    }
+    if (streamingMessageId !== null) {
+      setStopSignal((s) => s + 1);
+    }
+  }
+
+  const handleStreamComplete = useCallback((messageId: string, stopped: boolean) => {
+    setStreamingMessageId((curr) => (curr === messageId ? null : curr));
+    if (stopped) {
+      setConversations((prev) =>
+        prev.map((c) => ({
+          ...c,
+          messages: c.messages.map((m) => (m.id === messageId ? { ...m, stopped: true } : m)),
+        }))
+      );
+    }
+  }, []);
 
   function handleNewConversation() {
-    setActiveConversationId(null);
-    setActiveView('chat');
+    cancelPendingRequest();
+    setIsThinking(false);
+    setStreamingMessageId(null);
+    setLiveThinkingText('');
+    const wasInChatWithMessages =
+      activeView === 'chat' && (activeConversation?.messages.length ?? 0) > 0;
+    if (wasInChatWithMessages) {
+      void runWithViewTransition(() => {
+        setActiveConversationId(null);
+        setActiveView('chat');
+      });
+    } else {
+      setActiveConversationId(null);
+      setActiveView('chat');
+    }
   }
 
   function handleSelectConversation(id: string) {
+    cancelPendingRequest();
+    setIsThinking(false);
+    setStreamingMessageId(null);
+    setLiveThinkingText('');
     setActiveConversationId(id);
     setActiveView('chat');
   }
 
   function handleRenameConversation(id: string, newTitle: string) {
-    setConversations((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, title: newTitle } : c))
-    );
+    setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, title: newTitle } : c)));
     notify('Conversation renamed.');
   }
 
@@ -193,6 +330,9 @@ export function App() {
   }
 
   function confirmClearAll() {
+    cancelPendingRequest();
+    setIsThinking(false);
+    setStreamingMessageId(null);
     setConversations([]);
     setActiveConversationId(null);
     setClearAllOpen(false);
@@ -201,7 +341,7 @@ export function App() {
 
   async function handleSendMessage(rawPrompt: string) {
     const prompt = rawPrompt.trim();
-    if (!prompt || isLoading) return;
+    if (!prompt || isBusy) return;
 
     const nowIso = new Date().toISOString();
     const userMessage: ChatMessage = {
@@ -211,58 +351,113 @@ export function App() {
       timestamp: nowIso,
     };
 
-    let targetConvId = activeConversationId;
-    if (!targetConvId || !conversations.some((c) => c.id === targetConvId)) {
-      const newConvId = `conv-${Date.now()}`;
-      const newConv: Conversation = {
-        id: newConvId,
-        title: buildTitleFromPrompt(prompt),
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        messages: [userMessage],
-      };
-      targetConvId = newConvId;
-      setConversations((prev) => [newConv, ...prev]);
-      setActiveConversationId(newConvId);
+    const existingConv =
+      activeConversationId && conversations.some((c) => c.id === activeConversationId)
+        ? conversations.find((c) => c.id === activeConversationId) ?? null
+        : null;
+
+    const isFirstQuestion = !existingConv || existingConv.messages.length === 0;
+    const targetConvId = existingConv ? existingConv.id : `conv-${Date.now()}`;
+    activeTargetConvRef.current = targetConvId;
+
+    const commitUserMessage = () => {
+      if (!existingConv) {
+        const newConv: Conversation = {
+          id: targetConvId,
+          title: buildTitleFromPrompt(prompt),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          messages: [userMessage],
+        };
+        setConversations((prev) => [newConv, ...prev]);
+        setActiveConversationId(targetConvId);
+      } else {
+        setConversations((prev) =>
+          prev
+            .map((c) =>
+              c.id === targetConvId
+                ? {
+                    ...c,
+                    updatedAt: nowIso,
+                    messages: [...c.messages, userMessage],
+                  }
+                : c
+            )
+            .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+        );
+      }
+      setActiveView('chat');
+    };
+
+    // Glide the composer down before starting retrieval so messages stay strictly ordered
+    if (isFirstQuestion) {
+      await runWithViewTransition(commitUserMessage);
     } else {
-      setConversations((prev) =>
-        prev
-          .map((c) =>
-            c.id === targetConvId
-              ? {
-                  ...c,
-                  updatedAt: nowIso,
-                  messages: [...c.messages, userMessage],
-                }
-              : c
-          )
-          .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      );
+      commitUserMessage();
     }
 
-    setActiveView('chat');
-    setIsLoading(true);
-    setLoadingStage('retrieving');
+    const reqId = ++requestSeqRef.current;
+    const startedAt = performance.now();
+    const shortQuery = prompt.length > 48 ? `${prompt.slice(0, 48).trim()}…` : prompt;
+    const chunkLabel = stats ? stats.totalChunks.toLocaleString() : 'indexed';
+    const step1 = `Searching ${chunkLabel} indexed passages for "${shortQuery}"`;
+    const thoughtSteps: string[] = [step1];
 
-    const stageTimer = window.setTimeout(() => {
-      setLoadingStage('generating');
-    }, 600);
+    setIsThinking(true);
+    setLiveThinkingText(step1);
 
     try {
       const response = await sendChatQuery(prompt, topK);
+      if (requestSeqRef.current !== reqId) return;
+
+      const sourceList: SourcePassage[] =
+        'sourceDocuments' in response && Array.isArray(response.sourceDocuments)
+          ? response.sourceDocuments
+          : [];
+      const pageCount = new Set(
+        sourceList.map((s) => `${s.source}::${s.page ?? 'na'}`)
+      ).size;
+      const step2 =
+        pageCount > 0
+          ? `Found ${pageCount} matching page${pageCount === 1 ? '' : 's'} with citations`
+          : 'No matching reference pages found';
+      thoughtSteps.push(step2);
+
+      // Update live shimmer briefly so the reader sees step 2 before folding into disclosure
+      if (!prefersReducedMotion()) {
+        setLiveThinkingText(step2);
+        await new Promise<void>((resolve) => {
+          thinkingTimerRef.current = window.setTimeout(() => {
+            thinkingTimerRef.current = null;
+            resolve();
+          }, 420);
+        });
+        if (requestSeqRef.current !== reqId) return;
+      }
+
+      const elapsedMs = Math.max(100, Math.round(performance.now() - startedAt));
 
       if (!response.ok) {
         if (response.code === 'LLM_KEY_MISSING' || response.code === 'STATIC_HOSTING') {
+          const { markdown, deduped } = formatKeylessRetrievalMarkdown(
+            response.error,
+            sourceList
+          );
+          const msgId = `key-missing-${Date.now()}`;
           const noticeMsg: ChatMessage = {
-            id: `key-missing-${Date.now()}`,
+            id: msgId,
             role: 'assistant',
-            content: response.error,
-            errorText: response.error,
+            content: markdown,
             failedQuery: prompt,
             timestamp: new Date().toISOString(),
-            sourceDocuments: response.sourceDocuments,
+            sourceDocuments: deduped,
+            thoughtSteps,
+            thoughtDurationMs: elapsedMs,
             status: 'key_missing',
           };
+          setIsThinking(false);
+          setLiveThinkingText('');
+          setStreamingMessageId(msgId);
           setConversations((prev) =>
             prev.map((c) =>
               c.id === targetConvId
@@ -284,17 +479,23 @@ export function App() {
         answerText.includes('do not contain enough information') ||
         answerText.includes('I can answer questions related to the provided medical information');
 
+      const msgId = `assistant-${Date.now()}`;
       const assistantMessage: ChatMessage = {
-        id: `assistant-${Date.now()}`,
+        id: msgId,
         role: 'assistant',
         content: answerText,
         timestamp: new Date().toISOString(),
         latencyMs: response.latencyMs,
         provider: response.provider,
-        sourceDocuments: response.sourceDocuments,
+        sourceDocuments: sourceList,
+        thoughtSteps,
+        thoughtDurationMs: elapsedMs,
         status: isNoContext ? 'no_context' : 'ok',
       };
 
+      setIsThinking(false);
+      setLiveThinkingText('');
+      setStreamingMessageId(msgId);
       setConversations((prev) =>
         prev.map((c) =>
           c.id === targetConvId
@@ -307,6 +508,7 @@ export function App() {
         )
       );
     } catch (error) {
+      if (requestSeqRef.current !== reqId) return;
       const message = error instanceof Error ? error.message : String(error);
       const errorMessage: ChatMessage = {
         id: `error-${Date.now()}`,
@@ -317,6 +519,8 @@ export function App() {
         timestamp: new Date().toISOString(),
         status: 'error',
       };
+      setIsThinking(false);
+      setLiveThinkingText('');
       setConversations((prev) =>
         prev.map((c) =>
           c.id === targetConvId
@@ -328,9 +532,6 @@ export function App() {
             : c
         )
       );
-    } finally {
-      window.clearTimeout(stageTimer);
-      setIsLoading(false);
     }
   }
 
@@ -348,116 +549,245 @@ export function App() {
     if (navigator.clipboard) {
       void navigator.clipboard.writeText(text);
     }
-    notify('Copied response to clipboard.');
+    notify('Copied to clipboard.');
   }
 
-  return (
-    <div className="flex min-h-screen w-full overflow-x-hidden bg-[#F6F9FC] text-[#172B4D] dark:bg-[#0B1623] dark:text-slate-100">
-      <Sidebar
-        activeView={activeView}
-        onSelectView={setActiveView}
-        conversations={conversations}
-        activeConversationId={activeConversationId}
-        onNewConversation={handleNewConversation}
-        onSelectConversation={handleSelectConversation}
-        onRenameConversation={handleRenameConversation}
-        onRequestDeleteConversation={(conv) => setDeleteTarget(conv)}
-        health={health}
-        collapsed={sidebarCollapsed}
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-        onOpenHelp={() => setActiveView('about')}
-      />
+  const handleSendVoiceQuestion = useCallback(
+    async (rawPrompt: string): Promise<VoiceAnswerResult> => {
+      const prompt = rawPrompt.trim();
+      if (!prompt) {
+        return { answer: '', sources: [], error: 'Please provide a question.' };
+      }
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
+      const nowIso = new Date().toISOString();
+      const userMessage: ChatMessage = {
+        id: `user-voice-${Date.now()}`,
+        role: 'user',
+        content: prompt,
+        timestamp: nowIso,
+      };
+
+      const existingConv =
+        activeConversationId && conversations.some((c) => c.id === activeConversationId)
+          ? conversations.find((c) => c.id === activeConversationId) ?? null
+          : null;
+      const targetConvId = existingConv ? existingConv.id : `conv-voice-${Date.now()}`;
+
+      if (!existingConv) {
+        const newConv: Conversation = {
+          id: targetConvId,
+          title: buildTitleFromPrompt(prompt),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          messages: [userMessage],
+        };
+        setConversations((prev) => [newConv, ...prev]);
+        setActiveConversationId(targetConvId);
+      } else {
+        setConversations((prev) =>
+          prev
+            .map((c) =>
+              c.id === targetConvId
+                ? { ...c, updatedAt: nowIso, messages: [...c.messages, userMessage] }
+                : c
+            )
+            .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+        );
+      }
+      setActiveView('chat');
+
+      const startedAt = performance.now();
+      try {
+        const response = await sendChatQuery(prompt, topK);
+        const sourceList: SourcePassage[] =
+          'sourceDocuments' in response && Array.isArray(response.sourceDocuments)
+            ? response.sourceDocuments
+            : [];
+        const elapsedMs = Math.max(100, Math.round(performance.now() - startedAt));
+
+        if (!response.ok) {
+          if (response.code === 'LLM_KEY_MISSING' || response.code === 'STATIC_HOSTING') {
+            const { markdown, deduped } = formatKeylessRetrievalMarkdown(
+              response.error,
+              sourceList
+            );
+            const msg: ChatMessage = {
+              id: `assistant-voice-${Date.now()}`,
+              role: 'assistant',
+              content: markdown,
+              failedQuery: prompt,
+              timestamp: new Date().toISOString(),
+              sourceDocuments: deduped,
+              thoughtSteps: ['Transcribed voice question', `Retrieved ${deduped.length} matching source passages`],
+              thoughtDurationMs: elapsedMs,
+              status: 'key_missing',
+            };
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === targetConvId
+                  ? { ...c, updatedAt: msg.timestamp, messages: [...c.messages, msg] }
+                  : c
+              )
+            );
+            const firstExcerpt = deduped[0]?.excerpt
+              ? deduped[0].excerpt.replace(/\s+/g, ' ').trim().slice(0, 320)
+              : response.error;
+            const speakText =
+              deduped.length > 0
+                ? `Here is the closest passage from page ${(deduped[0].page ?? 0) + 1}. ${firstExcerpt}`
+                : response.error;
+            return { answer: speakText, sources: deduped, isKeyMissing: true };
+          }
+          throw new Error(response.error);
+        }
+
+        const answerText = response.result.trim();
+        const msg: ChatMessage = {
+          id: `assistant-voice-${Date.now()}`,
+          role: 'assistant',
+          content: answerText,
+          timestamp: new Date().toISOString(),
+          latencyMs: response.latencyMs,
+          provider: response.provider,
+          sourceDocuments: sourceList,
+          thoughtSteps: ['Transcribed voice question', 'Synthesized grounded answer'],
+          thoughtDurationMs: elapsedMs,
+          status: 'ok',
+        };
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === targetConvId
+              ? { ...c, updatedAt: msg.timestamp, messages: [...c.messages, msg] }
+              : c
+          )
+        );
+        return { answer: answerText, sources: sourceList };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return { answer: '', sources: [], error: message };
+      }
+    },
+    [activeConversationId, conversations, topK]
+  );
+
+  return (
+    <>
+      {/* Ambient blurred violet/rose discs + film grain */}
+      <div className="ambient-layer" aria-hidden="true">
+        <div className="ambient-disc ambient-disc-violet" />
+        <div className="ambient-disc ambient-disc-rose" />
+      </div>
+      <div className="film-grain" aria-hidden="true" />
+
+      <div className={`app${isBusy ? ' busy' : ''}`}>
+        <Sidebar
           activeView={activeView}
-          isDark={isDark}
-          onToggleTheme={() => setIsDark((prev) => !prev)}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebarCollapse={() => setSidebarCollapsed((prev) => !prev)}
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+          onSelectView={setActiveView}
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onNewConversation={handleNewConversation}
+          onSelectConversation={handleSelectConversation}
+          onRenameConversation={handleRenameConversation}
+          onRequestDeleteConversation={(conv) => setDeleteTarget(conv)}
+          health={health}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-5 lg:p-6">
-          {activeView === 'chat' && (
+        <main className="relative h-screen min-w-0 overflow-hidden">
+          {activeView === 'chat' ? (
             <ChatWorkspace
               conversation={activeConversation}
-              isLoading={isLoading}
-              loadingStage={loadingStage}
-              topK={topK}
+              isThinking={isThinking}
+              liveThinkingText={liveThinkingText}
+              streamingMessageId={streamingMessageId}
+              stopSignal={stopSignal}
               showTimestamps={showTimestamps}
               stats={stats}
-              statsLoading={statsLoading}
               health={health}
               onSendMessage={(p) => void handleSendMessage(p)}
-              onNewConversation={handleNewConversation}
-              onNavigateView={setActiveView}
-              onRefreshKb={() => void fetchBackendStatus(true)}
+              onStop={handleStop}
+              onStreamComplete={handleStreamComplete}
               onInspectPage={handleInspectPage}
               onSearchCorpusFallback={handleSearchCorpusFallback}
               onCopyText={handleCopyText}
+              onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+              onOpenVoice={() => setVoiceOpen(true)}
             />
-          )}
+          ) : (
+            <div className="quiet-scroll h-full overflow-y-auto px-4 pb-10 pt-5 sm:px-8 sm:pt-8">
+              <div className="mx-auto w-full max-w-[1040px]">
+                {/* Mobile drawer button for secondary views */}
+                <div className="mb-4 flex items-center min-[820px]:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setMobileSidebarOpen(true)}
+                    aria-label="Open navigation menu"
+                    className="glass-surface inline-flex h-9 w-9 items-center justify-center rounded-xl text-[rgba(242,242,245,0.84)] hover:text-[#F2F2F5]"
+                  >
+                    <Menu className="h-4 w-4" />
+                  </button>
+                </div>
 
-          {activeView === 'history' && (
-            <HistoryView
-              conversations={conversations}
-              activeConversationId={activeConversationId}
-              onSelectConversation={handleSelectConversation}
-              onNewConversation={handleNewConversation}
-              onRenameConversation={handleRenameConversation}
-              onRequestDeleteConversation={(conv) => setDeleteTarget(conv)}
-              onRequestClearAll={() => setClearAllOpen(true)}
-            />
-          )}
+                {activeView === 'history' && (
+                  <HistoryView
+                    conversations={conversations}
+                    activeConversationId={activeConversationId}
+                    onSelectConversation={handleSelectConversation}
+                    onNewConversation={handleNewConversation}
+                    onRenameConversation={handleRenameConversation}
+                    onRequestDeleteConversation={(conv) => setDeleteTarget(conv)}
+                    onRequestClearAll={() => setClearAllOpen(true)}
+                  />
+                )}
 
-          {activeView === 'kb' && (
-            <KnowledgeBaseView
-              stats={stats}
-              statsLoading={statsLoading}
-              health={health}
-              topK={topK}
-              onChangeTopK={setTopK}
-              onRefresh={() => void fetchBackendStatus(true)}
-              onInspectPage={handleInspectPage}
-              initialSearchQuery={kbPrefillQuery}
-            />
-          )}
+                {activeView === 'kb' && (
+                  <KnowledgeBaseView
+                    stats={stats}
+                    statsLoading={statsLoading}
+                    health={health}
+                    topK={topK}
+                    onChangeTopK={setTopK}
+                    onRefresh={() => void fetchBackendStatus(true)}
+                    onInspectPage={handleInspectPage}
+                    initialSearchQuery={kbPrefillQuery}
+                  />
+                )}
 
-          {activeView === 'documents' && (
-            <DocumentLibraryView
-              stats={stats}
-              initialBrowseTarget={docBrowseTarget}
-              onClearBrowseTarget={() => setDocBrowseTarget(null)}
-            />
-          )}
+                {activeView === 'documents' && (
+                  <DocumentLibraryView
+                    stats={stats}
+                    initialBrowseTarget={docBrowseTarget}
+                    onClearBrowseTarget={() => setDocBrowseTarget(null)}
+                  />
+                )}
 
-          {activeView === 'settings' && (
-            <SettingsView
-              isDark={isDark}
-              onToggleTheme={() => setIsDark((prev) => !prev)}
-              showTimestamps={showTimestamps}
-              onToggleTimestamps={() => setShowTimestamps((prev) => !prev)}
-              topK={topK}
-              onChangeTopK={setTopK}
-              health={health}
-              stats={stats}
-              conversationCount={conversations.length}
-              onRequestClearAll={() => setClearAllOpen(true)}
-            />
-          )}
+                {activeView === 'settings' && (
+                  <SettingsView
+                    showTimestamps={showTimestamps}
+                    onToggleTimestamps={() => setShowTimestamps((prev) => !prev)}
+                    topK={topK}
+                    onChangeTopK={setTopK}
+                    health={health}
+                    stats={stats}
+                    conversationCount={conversations.length}
+                    onRequestClearAll={() => setClearAllOpen(true)}
+                  />
+                )}
 
-          {activeView === 'about' && (
-            <AboutView onStartChat={() => setActiveView('chat')} />
+                {activeView === 'about' && (
+                  <AboutView onStartChat={() => setActiveView('chat')} />
+                )}
+              </div>
+            </div>
           )}
         </main>
       </div>
 
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}
-        title="Delete Conversation?"
-        description={`This will permanently remove "${deleteTarget?.title ?? ''}" from this browser's local history.`}
+        title="Delete conversation?"
+        description={`This removes "${deleteTarget?.title ?? ''}" from this browser's local history.`}
         confirmLabel="Delete"
         destructive
         onConfirm={confirmDeleteConversation}
@@ -466,16 +796,22 @@ export function App() {
 
       <ConfirmModal
         isOpen={clearAllOpen}
-        title="Clear All Conversations?"
-        description={`This will permanently remove all ${conversations.length} saved conversation${conversations.length === 1 ? '' : 's'} from this browser.`}
-        confirmLabel="Clear All"
+        title="Clear all conversations?"
+        description={`This removes all ${conversations.length} saved conversation${conversations.length === 1 ? '' : 's'} from this browser.`}
+        confirmLabel="Clear all"
         destructive
         onConfirm={confirmClearAll}
         onCancel={() => setClearAllOpen(false)}
       />
 
+      <VoiceOrbModal
+        isOpen={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        onSendVoiceQuestion={handleSendVoiceQuestion}
+      />
+
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
-    </div>
+    </>
   );
 }
 

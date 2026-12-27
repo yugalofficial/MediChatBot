@@ -71,7 +71,7 @@ export function KnowledgeBaseView({
 
   const healthChecks = [
     {
-      label: 'Indexed Vector Store',
+      label: 'Indexed vector store',
       detail:
         health?.vectorDbStatus === 'Active'
           ? `${health.chunksLoaded.toLocaleString()} chunks loaded in memory`
@@ -80,19 +80,19 @@ export function KnowledgeBaseView({
       icon: Database,
     },
     {
-      label: 'Embedding Metadata',
+      label: 'Embedding metadata',
       detail: `${stats?.embeddingModel ?? 'all-MiniLM-L6-v2'} · Chunk ${stats?.chunkSizeConfig ?? 500} / Overlap ${stats?.chunkOverlapConfig ?? 50}`,
       ok: Boolean(stats && stats.totalChunks > 0),
       icon: Cpu,
     },
     {
-      label: 'Retrieval Readiness',
+      label: 'Retrieval readiness',
       detail: `Top-${topK} BM25 lexical ranking active`,
       ok: health?.vectorDbStatus === 'Active',
       icon: Search,
     },
     {
-      label: 'LLM Provider Connectivity',
+      label: 'LLM provider connectivity',
       detail: health?.llmConfigured
         ? `${health.activeProvider} (${health.activeModel}) key detected`
         : 'No GROQ_API_KEY or GEMINI_API_KEY configured',
@@ -102,25 +102,24 @@ export function KnowledgeBaseView({
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#102A43] dark:text-slate-50">
-            Medical Knowledge Base
+          <h1 className="text-[28px] font-semibold tracking-[-0.04em] text-[#F2F2F5]">
+            Knowledge Base
           </h1>
-          <p className="mt-1 text-sm text-[#64748B] dark:text-slate-400">
-            Explore the documents and indexed passages powering your AI-assisted medical knowledge
-            experience.
+          <p className="mt-1 text-sm text-[rgba(242,242,245,0.64)]">
+            Search raw indexed passages and inspect retrieval health directly.
           </p>
         </div>
 
         <button
           type="button"
           onClick={onRefresh}
-          className="inline-flex items-center gap-2 self-start rounded-xl border border-[#E5EAF0] bg-white px-4 py-2 text-xs font-semibold text-[#102A43] transition-colors hover:border-[#0F9D92] hover:bg-[#E7F5F2] dark:border-[#1E344A] dark:bg-[#112132] dark:text-slate-100 dark:hover:bg-teal-950/40"
+          className="glass-surface inline-flex items-center gap-2 self-start rounded-xl px-4 py-2 text-xs font-medium text-[#F2F2F5] transition-colors hover:border-[rgba(201,184,255,0.38)]"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh Status
+          <RefreshCw className="h-3.5 w-3.5 text-[#C9B8FF]" />
+          Refresh status
         </button>
       </div>
 
@@ -128,19 +127,19 @@ export function KnowledgeBaseView({
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Direct Corpus Search */}
-        <section className="rounded-2xl border border-[#E5EAF0] bg-white p-5 lg:col-span-8 dark:border-[#1E344A] dark:bg-[#112132]">
-          <div className="flex flex-col gap-3 border-b border-[#E5EAF0] pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-[#1E344A]">
+        <section className="glass-surface rounded-2xl p-5 lg:col-span-8">
+          <div className="flex flex-col gap-3 border-b border-[rgba(242,242,245,0.1)] pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="font-display text-base font-bold text-[#102A43] dark:text-slate-100">
-                Direct Corpus Passage Search
+              <h2 className="text-[15px] font-semibold text-[#F2F2F5]">
+                Direct corpus passage search
               </h2>
-              <p className="mt-0.5 text-xs text-[#64748B] dark:text-slate-400">
-                Query raw medical reference chunks directly with page numbers and BM25 scores.
+              <p className="mt-0.5 text-xs text-[rgba(242,242,245,0.56)]">
+                Query indexed medical chunks with page numbers and BM25 scores.
               </p>
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg border border-[#E5EAF0] bg-[#F6F9FC] p-1 dark:border-[#1E344A] dark:bg-[#0D1A28]">
-              <span className="px-2 font-mono text-[11px] text-[#64748B] dark:text-slate-400">
+            <div className="flex items-center gap-1 rounded-xl border border-[rgba(242,242,245,0.12)] bg-[rgba(7,5,12,0.5)] p-1">
+              <span className="px-2 font-mono text-[11px] text-[rgba(242,242,245,0.52)]">
                 Top-K
               </span>
               {[2, 3, 5, 8].map((kVal) => (
@@ -148,10 +147,10 @@ export function KnowledgeBaseView({
                   key={kVal}
                   type="button"
                   onClick={() => onChangeTopK(kVal)}
-                  className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold tabular-nums transition-colors ${
+                  className={`rounded-lg px-2.5 py-1 font-mono text-xs font-medium tabular-nums transition-colors ${
                     topK === kVal
-                      ? 'bg-[#0F9D92] text-white'
-                      : 'text-[#64748B] hover:bg-white hover:text-[#102A43] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
+                      ? 'bg-[rgba(201,184,255,0.2)] text-[#F2F2F5]'
+                      : 'text-[rgba(242,242,245,0.56)] hover:text-[#F2F2F5]'
                   }`}
                 >
                   {kVal}
@@ -162,23 +161,23 @@ export function KnowledgeBaseView({
 
           <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-2 sm:flex-row">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[rgba(242,242,245,0.42)]" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search clinical terms (e.g., hypertension, insulin, asthma, angina)..."
+                placeholder="Search clinical terms (hypertension, insulin, asthma, angina)…"
                 aria-label="Search medical knowledge chunks"
-                className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#102A43] placeholder:text-[#94A3B8] focus:border-[#0F9D92] focus:bg-white focus:outline-none dark:border-[#243E57] dark:bg-[#0D1A28] dark:text-slate-100"
+                className="w-full rounded-xl border border-[rgba(242,242,245,0.12)] bg-[rgba(7,5,12,0.55)] py-2.5 pl-10 pr-4 text-sm text-[#F2F2F5] placeholder:text-[rgba(242,242,245,0.4)] focus:border-[rgba(201,184,255,0.4)] focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={searching || !query.trim()}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F9D92] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#0C8077] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#F2F2F5] px-5 py-2.5 text-sm font-medium text-[#07050C] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Search className="h-4 w-4" />
-              Search Corpus
+              Search
             </button>
           </form>
 
@@ -191,13 +190,13 @@ export function KnowledgeBaseView({
                   setQuery(term);
                   void runSearch(term, topK);
                 }}
-                className="rounded-lg border border-[#E5EAF0] bg-[#F6F9FC] px-2.5 py-1 text-xs font-medium text-[#475569] transition-colors hover:border-[#0F9D92] hover:bg-[#E7F5F2] hover:text-[#102A43] dark:border-[#1E344A] dark:bg-[#0D1A28] dark:text-slate-300 dark:hover:border-teal-400"
+                className="rounded-lg border border-[rgba(242,242,245,0.12)] px-2.5 py-1 text-xs text-[rgba(242,242,245,0.7)] transition-colors hover:border-[rgba(201,184,255,0.35)] hover:text-[#F2F2F5]"
               >
                 {term}
               </button>
             ))}
             {latencyMs !== null && (
-              <span className="ml-auto font-mono text-[11px] text-[#64748B] tabular-nums dark:text-slate-400">
+              <span className="ml-auto font-mono text-[11px] text-[rgba(242,242,245,0.52)] tabular-nums">
                 {hits.length} results in {latencyMs} ms
               </span>
             )}
@@ -209,63 +208,62 @@ export function KnowledgeBaseView({
                 {Array.from({ length: 3 }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="h-24 animate-pulse rounded-xl border border-[#E5EAF0] bg-[#F8FAFC] dark:border-[#1E344A] dark:bg-[#0D1A28]"
+                    className="h-24 animate-pulse rounded-xl border border-[rgba(242,242,245,0.1)] bg-[rgba(7,5,12,0.4)]"
                   />
                 ))}
               </div>
             ) : !hasSearched ? (
-              <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] px-6 py-10 text-center dark:border-[#243E57] dark:bg-[#0D1A28]">
-                <Search className="mx-auto h-7 w-7 text-[#94A3B8]" />
-                <p className="mt-2.5 text-sm font-semibold text-[#102A43] dark:text-slate-100">
+              <div className="rounded-xl border border-dashed border-[rgba(242,242,245,0.14)] bg-[rgba(7,5,12,0.32)] px-6 py-10 text-center">
+                <Search className="mx-auto h-6 w-6 text-[rgba(242,242,245,0.4)]" />
+                <p className="mt-2.5 text-sm font-medium text-[#F2F2F5]">
                   Search real indexed chunks
                 </p>
-                <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
-                  Works immediately against the extracted medical corpus, even without an LLM API
-                  key configured.
+                <p className="mt-1 text-xs text-[rgba(242,242,245,0.56)]">
+                  Works immediately against the extracted corpus, even without an LLM API key.
                 </p>
               </div>
             ) : hits.length === 0 ? (
-              <p className="rounded-xl border border-[#E5EAF0] bg-[#F8FAFC] px-4 py-8 text-center text-sm text-[#64748B] dark:border-[#1E344A] dark:bg-[#0D1A28] dark:text-slate-400">
-                No matching medical passages found for “{query}”.
+              <p className="rounded-xl border border-[rgba(242,242,245,0.1)] bg-[rgba(7,5,12,0.35)] px-4 py-8 text-center text-sm text-[rgba(242,242,245,0.56)]">
+                No matching passages found for “{query}”.
               </p>
             ) : (
               hits.map((hit, idx) => (
                 <article
                   key={`${hit.id}-${idx}`}
-                  className="rounded-xl border border-[#E5EAF0] bg-[#F8FAFC] p-4 dark:border-[#1E344A] dark:bg-[#0D1A28]"
+                  className="rounded-xl border border-[rgba(242,242,245,0.1)] bg-[rgba(7,5,12,0.45)] p-4"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF0] pb-2 dark:border-[#1E344A]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(242,242,245,0.08)] pb-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-[#0F9D92] dark:text-teal-300">
+                      <span className="font-mono text-xs font-semibold text-[#C9B8FF]">
                         [{String(idx + 1).padStart(2, '0')}]
                       </span>
-                      <span className="truncate text-xs font-semibold text-[#102A43] dark:text-slate-100">
+                      <span className="truncate text-xs font-medium text-[#F2F2F5]">
                         {hit.source}
                       </span>
                     </div>
                     <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
-                      <span className="text-[#2563EB] dark:text-sky-300">
+                      <span className="text-[#C9B8FF]">
                         {typeof hit.page === 'number' ? `Page ${hit.page + 1}` : 'Page N/A'}
                       </span>
-                      <span className="text-[#64748B] dark:text-slate-400">
+                      <span className="text-[rgba(242,242,245,0.5)]">
                         Score {hit.score.toFixed(2)}
                       </span>
                     </div>
                   </div>
-                  <p className="mt-2.5 whitespace-pre-line text-xs leading-relaxed text-[#172B4D] dark:text-slate-200">
+                  <p className="mt-2.5 whitespace-pre-line text-[13px] leading-relaxed text-[rgba(242,242,245,0.82)]">
                     {hit.text}
                   </p>
                   <div className="mt-3 flex items-center justify-between text-[11px]">
-                    <span className="font-mono text-[#64748B] tabular-nums dark:text-slate-400">
+                    <span className="font-mono text-[rgba(242,242,245,0.46)] tabular-nums">
                       Chunk #{hit.id}
                     </span>
                     {typeof hit.page === 'number' && (
                       <button
                         type="button"
                         onClick={() => onInspectPage(hit.source, hit.page! + 1)}
-                        className="inline-flex items-center gap-1 font-semibold text-[#0F9D92] hover:underline dark:text-teal-300"
+                        className="inline-flex items-center gap-1 font-medium text-[#C9B8FF] hover:underline"
                       >
-                        Browse Page {hit.page + 1}
+                        Browse page {hit.page + 1}
                         <ExternalLink className="h-3 w-3" />
                       </button>
                     )}
@@ -278,35 +276,31 @@ export function KnowledgeBaseView({
 
         {/* System Health & Pipeline Specs */}
         <aside className="space-y-4 lg:col-span-4">
-          <div className="rounded-2xl border border-[#E5EAF0] bg-white p-5 dark:border-[#1E344A] dark:bg-[#112132]">
-            <h2 className="font-display text-base font-bold text-[#102A43] dark:text-slate-100">
-              System Readiness
-            </h2>
-            <p className="mt-1 text-xs text-[#64748B] dark:text-slate-400">
-              Live checks against the backend server.
+          <div className="glass-surface rounded-2xl p-5">
+            <h2 className="text-[15px] font-semibold text-[#F2F2F5]">System readiness</h2>
+            <p className="mt-0.5 text-xs text-[rgba(242,242,245,0.56)]">
+              Live checks against the active runtime.
             </p>
 
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 space-y-2.5">
               {healthChecks.map((check) => {
                 const Icon = check.icon;
                 return (
                   <div
                     key={check.label}
-                    className="flex items-start gap-3 rounded-xl border border-[#E5EAF0] bg-[#F8FAFC] p-3 dark:border-[#1E344A] dark:bg-[#0D1A28]"
+                    className="flex items-start gap-3 rounded-xl border border-[rgba(242,242,245,0.08)] bg-[rgba(7,5,12,0.4)] p-3"
                   >
-                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[#64748B] dark:text-slate-400" />
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[rgba(242,242,245,0.5)]" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-[#102A43] dark:text-slate-100">
-                          {check.label}
-                        </p>
+                        <p className="text-xs font-medium text-[#F2F2F5]">{check.label}</p>
                         {check.ok ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A] dark:text-emerald-400" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#C9B8FF]" />
                         ) : (
-                          <AlertTriangle className="h-4 w-4 shrink-0 text-[#D97706] dark:text-amber-400" />
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-[#FF6FA0]" />
                         )}
                       </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-[#64748B] dark:text-slate-400">
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[rgba(242,242,245,0.56)]">
                         {check.detail}
                       </p>
                     </div>
@@ -316,32 +310,30 @@ export function KnowledgeBaseView({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#E5EAF0] bg-white p-5 dark:border-[#1E344A] dark:bg-[#112132]">
-            <h2 className="font-display text-sm font-bold text-[#102A43] dark:text-slate-100">
-              Original Index Parameters
-            </h2>
+          <div className="glass-surface rounded-2xl p-5">
+            <h2 className="text-[14px] font-semibold text-[#F2F2F5]">Index parameters</h2>
             <dl className="mt-3 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2 border-b border-[#E5EAF0] pb-2 dark:border-[#1E344A]">
-                <dt className="text-[#64748B] dark:text-slate-400">Chunk Size</dt>
-                <dd className="font-mono font-semibold text-[#102A43] tabular-nums dark:text-slate-100">
+              <div className="flex items-center justify-between gap-2 border-b border-[rgba(242,242,245,0.08)] pb-2">
+                <dt className="text-[rgba(242,242,245,0.56)]">Chunk size</dt>
+                <dd className="font-mono font-medium text-[#F2F2F5] tabular-nums">
                   {stats?.chunkSizeConfig ?? 500} chars
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-2 border-b border-[#E5EAF0] pb-2 dark:border-[#1E344A]">
-                <dt className="text-[#64748B] dark:text-slate-400">Chunk Overlap</dt>
-                <dd className="font-mono font-semibold text-[#102A43] tabular-nums dark:text-slate-100">
+              <div className="flex items-center justify-between gap-2 border-b border-[rgba(242,242,245,0.08)] pb-2">
+                <dt className="text-[rgba(242,242,245,0.56)]">Chunk overlap</dt>
+                <dd className="font-mono font-medium text-[#F2F2F5] tabular-nums">
                   {stats?.chunkOverlapConfig ?? 50} chars
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-2 border-b border-[#E5EAF0] pb-2 dark:border-[#1E344A]">
-                <dt className="text-[#64748B] dark:text-slate-400">Total Pages</dt>
-                <dd className="font-mono font-semibold text-[#102A43] tabular-nums dark:text-slate-100">
+              <div className="flex items-center justify-between gap-2 border-b border-[rgba(242,242,245,0.08)] pb-2">
+                <dt className="text-[rgba(242,242,245,0.56)]">Total pages</dt>
+                <dd className="font-mono font-medium text-[#F2F2F5] tabular-nums">
                   {stats?.totalPages ?? 0}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-[#64748B] dark:text-slate-400">Index Payload</dt>
-                <dd className="font-mono font-semibold text-[#102A43] tabular-nums dark:text-slate-100">
+                <dt className="text-[rgba(242,242,245,0.56)]">Index payload</dt>
+                <dd className="font-mono font-medium text-[#F2F2F5] tabular-nums">
                   {stats ? `${(stats.indexSizeBytes / (1024 * 1024)).toFixed(2)} MB` : '—'}
                 </dd>
               </div>

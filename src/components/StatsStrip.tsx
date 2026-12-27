@@ -22,10 +22,7 @@ export function StatsStrip({ stats, loading }: StatsStripProps) {
     return (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {Array.from({ length: 5 }).map((_, idx) => (
-          <div
-            key={idx}
-            className="h-[88px] animate-pulse rounded-2xl border border-[#E5EAF0] bg-white p-4 dark:border-[#1E344A] dark:bg-[#112132]"
-          />
+          <div key={idx} className="glass-surface h-[84px] animate-pulse rounded-2xl p-4" />
         ))}
       </div>
     );
@@ -33,43 +30,35 @@ export function StatsStrip({ stats, loading }: StatsStripProps) {
 
   const cards = [
     {
-      label: 'Total Documents',
+      label: 'Total documents',
       value: stats ? String(stats.totalDocuments) : '—',
       sub: 'Indexed PDFs',
       icon: FileText,
-      iconBg: 'bg-blue-50 text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-400',
     },
     {
-      label: 'Total Chunks',
+      label: 'Total chunks',
       value: stats ? stats.totalChunks.toLocaleString() : '—',
-      sub: 'Knowledge Chunks',
+      sub: 'Knowledge chunks',
       icon: Layers,
-      iconBg: 'bg-[#E7F5F2] text-[#0F9D92] dark:bg-teal-950/60 dark:text-teal-300',
     },
     {
-      label: 'Embedding Model',
+      label: 'Embedding model',
       value: stats ? stats.embeddingModel : '—',
-      sub: 'Sentence Transformers',
+      sub: 'Sentence transformers',
       icon: Cpu,
-      iconBg: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400',
       compactValue: true,
     },
     {
-      label: 'Vector DB Status',
+      label: 'Vector DB status',
       value: stats ? stats.vectorDbStatus : '—',
-      sub: stats && stats.totalPages > 0 ? `${stats.totalPages} Pages Indexed` : 'Index Check',
+      sub: stats && stats.totalPages > 0 ? `${stats.totalPages} pages indexed` : 'Index check',
       icon: ShieldCheck,
-      iconBg:
-        stats?.vectorDbStatus === 'Active'
-          ? 'bg-emerald-50 text-[#16A34A] dark:bg-emerald-950/60 dark:text-emerald-400'
-          : 'bg-red-50 text-[#DC2626] dark:bg-red-950/60 dark:text-red-400',
     },
     {
-      label: 'Last Updated',
+      label: 'Last updated',
       value: formatLastUpdated(stats?.lastUpdated ?? null),
-      sub: stats ? `${(stats.indexSizeBytes / (1024 * 1024)).toFixed(2)} MB Index` : 'Local Index',
+      sub: stats ? `${(stats.indexSizeBytes / (1024 * 1024)).toFixed(2)} MB index` : 'Local index',
       icon: CalendarDays,
-      iconBg: 'bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400',
       compactValue: true,
     },
   ];
@@ -84,27 +73,23 @@ export function StatsStrip({ stats, loading }: StatsStripProps) {
         return (
           <div
             key={card.label}
-            className="flex items-center gap-3.5 rounded-2xl border border-[#E5EAF0] bg-white p-4 shadow-[0_1px_2px_rgba(16,42,67,0.03)] transition-colors hover:border-[#C6D6E4] dark:border-[#1E344A] dark:bg-[#112132] dark:hover:border-slate-600"
+            className="glass-surface flex items-center gap-3 rounded-2xl p-4 transition-colors hover:border-[rgba(201,184,255,0.28)]"
           >
-            <div
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${card.iconBg}`}
-            >
-              <Icon className="h-5 w-5" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[rgba(242,242,245,0.1)] bg-[rgba(201,184,255,0.08)] text-[#C9B8FF]">
+              <Icon className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-[#64748B] dark:text-slate-400">
+              <p className="truncate text-[11px] font-medium text-[rgba(242,242,245,0.56)]">
                 {card.label}
               </p>
               <p
-                className={`mt-0.5 truncate font-display font-bold tracking-tight text-[#102A43] tabular-nums dark:text-slate-50 ${
-                  card.compactValue ? 'text-[15px]' : 'text-xl'
+                className={`mt-0.5 truncate font-semibold tracking-tight text-[#F2F2F5] tabular-nums ${
+                  card.compactValue ? 'text-[14px]' : 'text-[18px]'
                 }`}
               >
                 {card.value}
               </p>
-              <p className="truncate text-[11px] font-medium text-[#94A3B8] dark:text-slate-500">
-                {card.sub}
-              </p>
+              <p className="truncate text-[11px] text-[rgba(242,242,245,0.44)]">{card.sub}</p>
             </div>
           </div>
         );
