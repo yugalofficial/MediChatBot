@@ -58,13 +58,20 @@ async function startServer() {
   app.post('/api/chat', async (req, res) => {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
     const topK = typeof req.body?.topK === 'number' ? req.body.topK : 3;
+    const preferredProvider =
+      req.body?.preferredProvider === 'gemini' ||
+      req.body?.preferredProvider === 'groq' ||
+      req.body?.preferredProvider === 'grok' ||
+      req.body?.preferredProvider === 'auto'
+        ? req.body.preferredProvider
+        : 'auto';
     if (!prompt) {
       res.status(400).json({ error: 'Prompt must be a non-empty string.' });
       return;
     }
 
     try {
-      const response = await queryMedicalChatbot(prompt, topK);
+      const response = await queryMedicalChatbot(prompt, topK, preferredProvider);
       res.json(response);
     } catch (error) {
       if (error instanceof RagConfigError) {
@@ -90,7 +97,7 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use((_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

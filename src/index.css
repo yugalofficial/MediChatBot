@@ -33,15 +33,22 @@
   --violet-disc: #7b5cff;
   --rose-disc: #ff5c93;
   --busy: 0;
-  /* Damped spring sampled into CSS linear() */
-  --spring: linear(
-    0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
-    1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
-    1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
-    0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1
-  );
+  /* Smooth default easing with optional CSS linear() spring enhancement */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
   transition: --busy 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(
+      0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
+      1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
+      1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+      0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1
+    );
+  }
 }
 
 :root:has(.app.busy) {
@@ -171,7 +178,7 @@
   border: 1px solid var(--hairline);
   border-radius: 18px;
   overflow: hidden;
-  transition: border-color 180ms ease, transform 240ms var(--spring), background-color 180ms ease;
+  transition: border-color 180ms ease, transform 240ms var(--ease-out-quint), background-color 180ms ease, box-shadow 220ms ease;
 }
 
 .suggestion-card::before {
@@ -182,16 +189,22 @@
   pointer-events: none;
   background: radial-gradient(
     220px circle at var(--mx, 50%) var(--my, 50%),
-    rgba(201, 184, 255, 0.2),
-    rgba(255, 111, 160, 0.08) 45%,
+    rgba(201, 184, 255, 0.22),
+    rgba(255, 111, 160, 0.09) 45%,
     transparent 75%
   );
   transition: opacity 220ms ease;
 }
 
 .suggestion-card:hover {
-  border-color: rgba(201, 184, 255, 0.34);
+  border-color: rgba(201, 184, 255, 0.36);
   background-color: var(--glass-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
+}
+
+.suggestion-card:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
 }
 
 .suggestion-card:hover::before {
@@ -240,7 +253,7 @@
 
 ::view-transition-group(composer) {
   animation-duration: 560ms;
-  animation-timing-function: var(--spring);
+  animation-timing-function: var(--ease-out-quint);
 }
 
 ::view-transition-old(composer),
@@ -282,6 +295,7 @@
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   opacity: var(--busy);
   transition: opacity 420ms ease;
@@ -301,11 +315,15 @@
   border-radius: 9999px;
   background-color: var(--text);
   color: var(--bg);
-  transition: background-color 220ms ease, color 220ms ease, opacity 180ms ease, transform 180ms var(--spring);
+  transition: background-color 220ms ease, color 220ms ease, opacity 180ms ease, transform 200ms var(--ease-out-quint);
 }
 
 .send-morph-btn:hover:not(:disabled) {
-  transform: scale(1.04);
+  transform: scale(1.05);
+}
+
+.send-morph-btn:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .send-morph-btn:disabled {
@@ -372,7 +390,13 @@
 .hero-word {
   display: inline-block;
   transform: translateY(108%);
-  animation: word-rise 720ms var(--spring) forwards;
+  animation: word-rise 700ms var(--ease-out-quint) forwards;
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  .hero-word {
+    animation-timing-function: var(--spring);
+  }
 }
 
 @keyframes word-rise {
@@ -385,7 +409,7 @@
   opacity: 0;
   filter: blur(8px);
   transform: translateY(12px);
-  animation: blur-settle-in 760ms var(--spring) forwards;
+  animation: blur-settle-in 720ms var(--ease-out-quint) forwards;
 }
 
 @keyframes blur-settle-in {
@@ -396,9 +420,9 @@
   }
 }
 
-/* New messages spring rise */
+/* New messages rise */
 .msg-enter {
-  animation: msg-spring-in 480ms var(--spring) both;
+  animation: msg-spring-in 420ms var(--ease-out-quint) both;
 }
 
 @keyframes msg-spring-in {
@@ -410,6 +434,70 @@
     opacity: 1;
     transform: translateY(0) scale(1);
   }
+}
+
+/* View transition enter & staggered items */
+.view-enter {
+  animation: view-enter-in 380ms var(--ease-out-quint) both;
+}
+
+@keyframes view-enter-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stagger-item {
+  animation: msg-spring-in 360ms var(--ease-out-quint) both;
+}
+
+/* Shimmer loading skeleton */
+.skeleton-shimmer {
+  background: linear-gradient(
+    105deg,
+    rgba(242, 242, 245, 0.04) 20%,
+    rgba(201, 184, 255, 0.1) 45%,
+    rgba(242, 242, 245, 0.04) 70%
+  );
+  background-size: 220% 100%;
+  animation: shimmer-move 1.6s linear infinite;
+}
+
+/* Floating scroll-to-bottom control */
+.scroll-bottom-btn {
+  transition: opacity 220ms ease, transform 240ms var(--ease-out-quint), border-color 180ms ease, background-color 180ms ease;
+}
+
+.scroll-bottom-btn:hover {
+  transform: translate(-50%, -2px);
+  border-color: rgba(201, 184, 255, 0.42);
+  background-color: rgba(42, 35, 56, 0.85);
+}
+
+/* Clickable follow-up suggestion chip */
+.followup-chip {
+  position: relative;
+  border: 1px solid var(--hairline);
+  background: rgba(42, 35, 56, 0.36);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: border-color 180ms ease, background-color 180ms ease, transform 200ms var(--ease-out-quint), color 180ms ease;
+}
+
+.followup-chip:hover {
+  border-color: rgba(201, 184, 255, 0.38);
+  background: rgba(201, 184, 255, 0.1);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.followup-chip:active {
+  transform: translateY(0) scale(0.985);
 }
 
 /* Thinking state: pulsing dot + shimmering text (no 3 bouncing dots!) */
@@ -507,8 +595,46 @@
 .answer-prose ul + p,
 .answer-prose ol + p,
 .answer-prose pre + p,
-.answer-prose p + pre {
-  margin-top: 0.9em;
+.answer-prose p + pre,
+.answer-prose blockquote + p,
+.answer-prose p + blockquote,
+.answer-prose ul + blockquote,
+.answer-prose ol + blockquote,
+.answer-prose blockquote + ul,
+.answer-prose blockquote + h3,
+.answer-prose p + h3,
+.answer-prose ul + h3,
+.answer-prose ol + h3,
+.answer-prose pre + h3 {
+  margin-top: 0.95em;
+}
+
+.answer-prose h3 {
+  font-size: 0.94em;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  color: var(--lilac);
+  margin-bottom: 0.42em;
+}
+
+.answer-prose blockquote {
+  border-left: 2px solid rgba(201, 184, 255, 0.5);
+  background: rgba(201, 184, 255, 0.06);
+  border-radius: 0 12px 12px 0;
+  padding: 0.65em 0.95em;
+  font-size: 0.93em;
+  color: rgba(242, 242, 245, 0.84);
+}
+
+.answer-prose em {
+  font-style: italic;
+  color: rgba(242, 242, 245, 0.92);
+}
+
+.answer-prose hr {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 1em 0;
 }
 
 .answer-prose ul {
@@ -522,7 +648,7 @@
 }
 
 .answer-prose li + li {
-  margin-top: 0.35em;
+  margin-top: 0.4em;
 }
 
 .answer-prose code.inline-code {
@@ -719,7 +845,7 @@
 .voice-stagger {
   opacity: 0;
   transform: translateY(14px);
-  animation: voice-rise 560ms var(--spring) forwards;
+  animation: voice-rise 520ms var(--ease-out-quint) forwards;
 }
 
 @keyframes voice-rise {
@@ -746,7 +872,7 @@
 
 .voice-check-pop {
   color: var(--tone);
-  animation: voice-pop 380ms var(--spring) both;
+  animation: voice-pop 340ms var(--ease-out-quint) both;
 }
 
 @keyframes voice-pop {
@@ -763,7 +889,7 @@
 .voice-primary-btn {
   background-color: var(--tone);
   color: #07050c;
-  transition: background-color 700ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms var(--spring), opacity 180ms ease;
+  transition: background-color 700ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms var(--ease-out-quint), opacity 180ms ease;
 }
 
 .voice-primary-btn:hover:not(:disabled) {
@@ -831,6 +957,9 @@
   .hero-word,
   .blur-settle,
   .msg-enter,
+  .view-enter,
+  .stagger-item,
+  .skeleton-shimmer,
   .stream-word.on,
   .stream-code-line.on,
   .voice-stagger,

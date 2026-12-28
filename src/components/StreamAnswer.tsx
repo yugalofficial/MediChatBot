@@ -1,12 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronRight, Copy, ExternalLink, RotateCcw } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  RotateCcw,
+  Square,
+  Volume2,
+} from 'lucide-react';
 import type { SourcePassage } from '../types/medichat';
 
 type BlockNode =
   | { type: 'paragraph'; text: string }
+  | { type: 'heading'; text: string }
+  | { type: 'blockquote'; text: string }
+  | { type: 'hr' }
   | { type: 'ul'; items: string[] }
   | { type: 'ol'; items: string[] }
   | { type: 'code'; lang: string; lines: string[] };
+
+const INLINE_TOKEN_REGEX = /(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`]+`|\[\d+\])/g;
 
 const SQL_KEYWORDS =
   /\b(SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|ON|GROUP|BY|ORDER|HAVING|LIMIT|OFFSET|AS|AND|OR|NOT|IN|IS|NULL|COUNT|SUM|AVG|MAX|MIN|DISTINCT|CASE|WHEN|THEN|ELSE|END|UNION|ALL|WITH|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|DATE|DESC|ASC)\b/gi;
@@ -39,6 +53,33 @@ function parseMarkdownBlocks(raw: string): BlockNode[] {
       continue;
     }
 
+    // Horizontal rule
+    if (/^\s*([-*_]){3,}\s*$/.test(line)) {
+      blocks.push({ type: 'hr' });
+      i++;
+      continue;
+    }
+
+    // Heading (#, ##, ###, ...)
+    if (/^\s*#{1,6}\s+/.test(line)) {
+      blocks.push({ type: 'heading', text: line.replace(/^\s*#{1,6}\s+/, '').trim() });
+      i++;
+      continue;
+    }
+
+    // Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      const qLines: string[] = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        qLines.push(lines[i].replace(/^\s*>\s?/, '').trim());
+        i++;
+      }
+      if (qLines.join(' ').trim()) {
+        blocks.push({ type: 'blockquote', text: qLines.join(' ').trim() });
+      }
+      continue;
+    }
+
     // Bullet list
     if (/^\s*[-*•]\s+/.test(line)) {
       const items: string[] = [];
@@ -61,16 +102,19 @@ function parseMarkdownBlocks(raw: string): BlockNode[] {
       continue;
     }
 
-    // Paragraph (collapse contiguous non-empty, non-list, non-fence lines)
+    // Paragraph (collapse contiguous non-empty, non-special lines)
     const paraLines: string[] = [];
     while (
       i < lines.length &&
       lines[i].trim() &&
       !lines[i].startsWith('```') &&
+      !/^\s*([-*_]){3,}\s*$/.test(lines[i]) &&
+      !/^\s*#{1,6}\s+/.test(lines[i]) &&
+      !/^\s*>\s?/.test(lines[i]) &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
       !/^\s*\d+[.)]\s+/.test(lines[i])
     ) {
-      paraLines.push(lines[i].replace(/^#{1,6}\s+/, '').trim());
+      paraLines.push(lines[i].trim());
       i++;
     }
     if (paraLines.length > 0) {
@@ -79,6 +123,17 @@ function parseMarkdownBlocks(raw: string): BlockNode[] {
   }
 
   return blocks;
+}
+
+function stripMarkdownForSpeech(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\[\d+\]/g, '')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/[*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function renderSqlHighlightedLine(line: string): React.ReactNode {
@@ -157,12 +212,16 @@ function buildInlineStreamTokens(
   onCiteClick?: (num: number) => void
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  // Split inline formatting: **bold**, `code`, [1] citations
-  const inlineRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[\d+\])/g;
+  // Split inline formatting: **bold**, *italic*, `code`, [1] citations
+  const inlineRegex = new RegExp(INLINE_TOKEN_REGEX.source, 'g');
   let last = 0;
   let m: RegExpExecArray | null;
 
-  const emitWords = (segment: string, style: 'plain' | 'bold' | 'code', prefix: string) => {
+  const emitWords = (
+    segment: string,
+    style: 'plain' | 'bold' | 'italic' | 'code',
+    prefix: string
+  ) => {
     const tokens = segment.split(/(\s+)/);
     tokens.forEach((tok, ti) => {
       if (!tok) return;
@@ -176,6 +235,12 @@ function buildInlineStreamTokens(
         nodes.push(
           <span key={`${prefix}-${ti}-${meta.index}`} className={cls}>
             <strong className="font-semibold text-[#F2F2F5]">{tok}</strong>{' '}
+          </span>
+        );
+      } else if (style === 'italic') {
+        nodes.push(
+          <span key={`${prefix}-${ti}-${meta.index}`} className={cls}>
+            <em>{tok}</em>{' '}
           </span>
         );
       } else if (style === 'code') {
@@ -201,6 +266,8 @@ function buildInlineStreamTokens(
     const raw = m[0];
     if (raw.startsWith('**') && raw.endsWith('**')) {
       emitWords(raw.slice(2, -2), 'bold', `b-${m.index}`);
+    } else if (raw.startsWith('*') && raw.endsWith('*')) {
+      emitWords(raw.slice(1, -1), 'italic', `i-${m.index}`);
     } else if (raw.startsWith('`') && raw.endsWith('`')) {
       emitWords(raw.slice(1, -1), 'code', `c-${m.index}`);
     } else {
@@ -288,12 +355,14 @@ interface StreamAnswerProps {
   thoughtSteps?: string[];
   thoughtDurationMs?: number;
   sources?: SourcePassage[];
+  followUps?: string[];
   stoppedInitially?: boolean;
   onStreamProgress?: () => void;
   onStreamComplete: (stopped: boolean) => void;
   onCopy: (text: string) => void;
   onRetry?: () => void;
   onInspectPage?: (source: string, page: number) => void;
+  onSelectFollowUp?: (prompt: string) => void;
   headerNote?: string;
 }
 
@@ -304,12 +373,14 @@ export function StreamAnswer({
   thoughtSteps,
   thoughtDurationMs,
   sources = [],
+  followUps = [],
   stoppedInitially = false,
   onStreamProgress,
   onStreamComplete,
   onCopy,
   onRetry,
   onInspectPage,
+  onSelectFollowUp,
   headerNote,
 }: StreamAnswerProps) {
   const blocks = useMemo(() => parseMarkdownBlocks(text), [text]);
@@ -318,21 +389,23 @@ export function StreamAnswer({
   const tokenSchedule = useMemo(() => {
     const delays: number[] = [];
     for (const block of blocks) {
+      if (block.type === 'hr') continue;
       if (block.type === 'code') {
         for (let i = 0; i < block.lines.length; i++) {
           delays.push(70);
         }
       } else {
         const listTexts =
-          block.type === 'paragraph' ? [block.text] : block.items;
+          block.type === 'paragraph' || block.type === 'heading' || block.type === 'blockquote'
+            ? [block.text]
+            : block.items;
         for (const str of listTexts) {
-          const inlineRegex = /(\*\*[^*]+\*\*|`[^`]+`|\[\d+\])/g;
+          const inlineRegex = new RegExp(INLINE_TOKEN_REGEX.source, 'g');
           let last = 0;
           let m: RegExpExecArray | null;
           const countPlain = (seg: string) => {
             for (const t of seg.split(/(\s+)/)) {
               if (t && !/^\s+$/.test(t)) {
-                // Deterministic variation between 16 and 46ms (no random latency theater)
                 delays.push(16 + ((delays.length * 13) % 31));
               }
             }
@@ -342,6 +415,8 @@ export function StreamAnswer({
             const raw = m[0];
             if (raw.startsWith('**') && raw.endsWith('**')) {
               countPlain(raw.slice(2, -2));
+            } else if (raw.startsWith('*') && raw.endsWith('*')) {
+              countPlain(raw.slice(1, -1));
             } else if (raw.startsWith('`') && raw.endsWith('`')) {
               countPlain(raw.slice(1, -1));
             } else {
@@ -363,6 +438,8 @@ export function StreamAnswer({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     []
   );
+  const canSpeak =
+    typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   const [visibleCount, setVisibleCount] = useState<number>(() =>
     shouldStream && !reducedMotion ? 0 : totalTokens
@@ -370,6 +447,7 @@ export function StreamAnswer({
   const [done, setDone] = useState<boolean>(() => !shouldStream || reducedMotion);
   const [stopped, setStopped] = useState<boolean>(stoppedInitially);
   const [copiedAnswer, setCopiedAnswer] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [activeSourceIdx, setActiveSourceIdx] = useState<number | null>(null);
   const completedRef = useRef(!shouldStream || reducedMotion);
   const stopSignalRef = useRef(stopSignal);
@@ -391,6 +469,18 @@ export function StreamAnswer({
     }
     return list;
   }, [sources]);
+
+  const maxSourceScore = useMemo(() => {
+    return Math.max(0.01, ...uniqueSources.map((s) => s.score || 0));
+  }, [uniqueSources]);
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!shouldStream || reducedMotion || completedRef.current) return;
@@ -453,6 +543,31 @@ export function StreamAnswer({
     window.setTimeout(() => setCopiedAnswer(false), 1800);
   };
 
+  const handleToggleSpeech = () => {
+    if (!canSpeak) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const cleaned = stripMarkdownForSpeech(text);
+    if (!cleaned) return;
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.rate = 1;
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleCiteClick = (n: number) => {
+    const idx = n - 1;
+    if (idx >= 0 && idx < uniqueSources.length) {
+      setActiveSourceIdx((prev) => (prev === idx ? null : idx));
+    }
+  };
+
   return (
     <div aria-busy={!done} className="w-full">
       {/* Screen-reader polite announcement once finished */}
@@ -481,6 +596,10 @@ export function StreamAnswer({
 
       <div className="answer-prose">
         {blocks.map((block, bi) => {
+          if (block.type === 'hr') {
+            return visibleCount > cursor || done ? <hr key={bi} /> : null;
+          }
+
           if (block.type === 'code') {
             const indices = block.lines.map(() => cursor++);
             return (
@@ -495,17 +614,28 @@ export function StreamAnswer({
             );
           }
 
+          if (block.type === 'heading') {
+            return (
+              <h3 key={bi} className="stream-block">
+                {buildInlineStreamTokens(block.text, nextIndex, visibleCount, handleCiteClick)}
+              </h3>
+            );
+          }
+
+          if (block.type === 'blockquote') {
+            return (
+              <blockquote key={bi} className="stream-block">
+                {buildInlineStreamTokens(block.text, nextIndex, visibleCount, handleCiteClick)}
+              </blockquote>
+            );
+          }
+
           if (block.type === 'ul') {
             return (
               <ul key={bi} className="stream-block">
                 {block.items.map((item, ii) => (
                   <li key={ii} className="stream-block">
-                    {buildInlineStreamTokens(item, nextIndex, visibleCount, (n) => {
-                      const idx = n - 1;
-                      if (idx >= 0 && idx < uniqueSources.length) {
-                        setActiveSourceIdx((prev) => (prev === idx ? null : idx));
-                      }
-                    })}
+                    {buildInlineStreamTokens(item, nextIndex, visibleCount, handleCiteClick)}
                   </li>
                 ))}
               </ul>
@@ -517,12 +647,7 @@ export function StreamAnswer({
               <ol key={bi} className="stream-block">
                 {block.items.map((item, ii) => (
                   <li key={ii} className="stream-block">
-                    {buildInlineStreamTokens(item, nextIndex, visibleCount, (n) => {
-                      const idx = n - 1;
-                      if (idx >= 0 && idx < uniqueSources.length) {
-                        setActiveSourceIdx((prev) => (prev === idx ? null : idx));
-                      }
-                    })}
+                    {buildInlineStreamTokens(item, nextIndex, visibleCount, handleCiteClick)}
                   </li>
                 ))}
               </ol>
@@ -531,12 +656,7 @@ export function StreamAnswer({
 
           return (
             <p key={bi} className="stream-block">
-              {buildInlineStreamTokens(block.text, nextIndex, visibleCount, (n) => {
-                const idx = n - 1;
-                if (idx >= 0 && idx < uniqueSources.length) {
-                  setActiveSourceIdx((prev) => (prev === idx ? null : idx));
-                }
-              })}
+              {buildInlineStreamTokens(block.text, nextIndex, visibleCount, handleCiteClick)}
             </p>
           );
         })}
@@ -580,18 +700,43 @@ export function StreamAnswer({
               </div>
 
               {activeSourceIdx !== null && uniqueSources[activeSourceIdx] && (
-                <div className="glass-surface mt-2.5 overflow-hidden break-words rounded-2xl p-4 text-xs leading-relaxed text-[rgba(242,242,245,0.84)]">
-                  <div className="flex flex-col gap-1.5 border-b border-[rgba(242,242,245,0.1)] pb-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
-                    <span className="break-words font-medium text-[#F2F2F5]">
-                      [{activeSourceIdx + 1}] {uniqueSources[activeSourceIdx].source}
-                      {typeof uniqueSources[activeSourceIdx].page === 'number'
-                        ? ` · Page ${uniqueSources[activeSourceIdx].page! + 1}`
-                        : ''}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-[11px] text-[rgba(242,242,245,0.52)] tabular-nums">
-                        Score {uniqueSources[activeSourceIdx].score.toFixed(2)}
+                <div className="msg-enter glass-surface mt-2.5 overflow-hidden break-words rounded-2xl p-4 text-xs leading-relaxed text-[rgba(242,242,245,0.84)]">
+                  <div className="flex flex-col gap-2 border-b border-[rgba(242,242,245,0.1)] pb-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[rgba(201,184,255,0.18)] font-mono text-[10px] font-semibold text-[#C9B8FF]">
+                        {activeSourceIdx + 1}
                       </span>
+                      <span className="break-words font-medium text-[#F2F2F5]">
+                        {uniqueSources[activeSourceIdx].source}
+                      </span>
+                      {typeof uniqueSources[activeSourceIdx].page === 'number' && (
+                        <span className="rounded-md border border-[rgba(242,242,245,0.12)] bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-[#C9B8FF] tabular-nums">
+                          Page {uniqueSources[activeSourceIdx].page! + 1}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#C9B8FF] to-[#FF6FA0] transition-all duration-300"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                Math.max(
+                                  18,
+                                  Math.round(
+                                    (uniqueSources[activeSourceIdx].score / maxSourceScore) * 100
+                                  )
+                                )
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <span className="font-mono text-[11px] text-[rgba(242,242,245,0.56)] tabular-nums">
+                          {uniqueSources[activeSourceIdx].score.toFixed(2)}
+                        </span>
+                      </div>
                       {onInspectPage && typeof uniqueSources[activeSourceIdx].page === 'number' && (
                         <button
                           type="button"
@@ -601,7 +746,7 @@ export function StreamAnswer({
                               uniqueSources[activeSourceIdx].page! + 1
                             )
                           }
-                          className="inline-flex items-center gap-1 font-medium text-[#C9B8FF] hover:underline"
+                          className="inline-flex items-center gap-1 font-medium text-[#C9B8FF] transition-colors hover:text-[#F2F2F5]"
                         >
                           Open page
                           <ExternalLink className="h-3 w-3" />
@@ -609,14 +754,16 @@ export function StreamAnswer({
                       )}
                     </div>
                   </div>
-                  <p className="mt-2.5 whitespace-pre-line">{uniqueSources[activeSourceIdx].excerpt}</p>
+                  <p className="mt-2.5 whitespace-pre-line text-[rgba(242,242,245,0.84)]">
+                    {uniqueSources[activeSourceIdx].excerpt}
+                  </p>
                 </div>
               )}
             </div>
           )}
 
-          {/* Copy and Try again actions */}
-          <div className="flex items-center gap-1 pt-0.5 text-xs text-[rgba(242,242,245,0.56)]">
+          {/* Actions: Copy, Read aloud, Try again */}
+          <div className="flex flex-wrap items-center gap-1 pt-0.5 text-xs text-[rgba(242,242,245,0.56)]">
             <button
               type="button"
               onClick={handleCopyFull}
@@ -625,6 +772,23 @@ export function StreamAnswer({
               {copiedAnswer ? <Check className="h-3.5 w-3.5 text-[#C9B8FF]" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedAnswer ? 'Copied' : 'Copy'}
             </button>
+            {canSpeak && (
+              <button
+                type="button"
+                onClick={handleToggleSpeech}
+                aria-pressed={speaking}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-medium transition-colors hover:bg-white/8 hover:text-[#F2F2F5] ${
+                  speaking ? 'text-[#C9B8FF]' : ''
+                }`}
+              >
+                {speaking ? (
+                  <Square className="h-3 w-3 fill-current" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" />
+                )}
+                {speaking ? 'Stop audio' : 'Read aloud'}
+              </button>
+            )}
             {onRetry && (
               <button
                 type="button"
@@ -636,6 +800,29 @@ export function StreamAnswer({
               </button>
             )}
           </div>
+
+          {/* Clickable follow-up suggestions */}
+          {followUps.length > 0 && onSelectFollowUp && (
+            <div className="pt-2">
+              <p className="mb-2 text-[11px] font-medium text-[rgba(242,242,245,0.44)]">
+                Explore next
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {followUps.map((fq, i) => (
+                  <button
+                    key={`${fq}-${i}`}
+                    type="button"
+                    onClick={() => onSelectFollowUp(fq)}
+                    style={{ animationDelay: `${i * 55}ms` }}
+                    className="followup-chip stagger-item inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-left text-[12px] text-[rgba(242,242,245,0.8)]"
+                  >
+                    <span>{fq}</span>
+                    <ArrowUpRight className="h-3 w-3 shrink-0 text-[#C9B8FF]" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -95,8 +95,13 @@ export function KnowledgeBaseView({
       label: 'LLM provider connectivity',
       detail: health?.llmConfigured
         ? `${health.activeProvider} (${health.activeModel}) key detected`
-        : 'No GROQ_API_KEY or GEMINI_API_KEY configured',
-      ok: Boolean(health?.llmConfigured),
+        : 'No GEMINI_API_KEY, GROQ_API_KEY, or XAI_API_KEY configured',
+      ok: Boolean(
+        health?.llmConfigured ||
+          health?.providers.geminiConfigured ||
+          health?.providers.groqConfigured ||
+          health?.providers.grokConfigured
+      ),
       icon: Server,
     },
   ];
@@ -208,7 +213,7 @@ export function KnowledgeBaseView({
                 {Array.from({ length: 3 }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="h-24 animate-pulse rounded-xl border border-[rgba(242,242,245,0.1)] bg-[rgba(7,5,12,0.4)]"
+                    className="skeleton-shimmer h-24 rounded-xl border border-[rgba(242,242,245,0.1)]"
                   />
                 ))}
               </div>
@@ -230,7 +235,8 @@ export function KnowledgeBaseView({
               hits.map((hit, idx) => (
                 <article
                   key={`${hit.id}-${idx}`}
-                  className="rounded-xl border border-[rgba(242,242,245,0.1)] bg-[rgba(7,5,12,0.45)] p-4"
+                  style={{ animationDelay: `${Math.min(idx * 45, 270)}ms` }}
+                  className="stagger-item rounded-xl border border-[rgba(242,242,245,0.1)] bg-[rgba(7,5,12,0.45)] p-4 transition-colors hover:border-[rgba(201,184,255,0.28)]"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(242,242,245,0.08)] pb-2">
                     <div className="flex min-w-0 items-center gap-2">

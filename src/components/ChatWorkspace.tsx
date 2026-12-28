@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Menu, RotateCcw, Search } from 'lucide-react';
+import { AlertCircle, ArrowDown, Menu, RotateCcw, Search } from 'lucide-react';
 import { ComposerPill } from './ComposerPill';
 import { StreamAnswer } from './StreamAnswer';
 import { MediChatGradientMark } from './MediChatBrand';
@@ -71,6 +71,7 @@ export function ChatWorkspace({
   onOpenVoice,
 }: ChatWorkspaceProps) {
   const [composerValue, setComposerValue] = useState('');
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
   const logRef = useRef<HTMLDivElement | null>(null);
   const pinnedRef = useRef(true);
 
@@ -85,16 +86,26 @@ export function ChatWorkspace({
     el.scrollTop = el.scrollHeight;
   }, []);
 
+  const scrollToBottomSmooth = useCallback(() => {
+    const el = logRef.current;
+    if (!el) return;
+    pinnedRef.current = true;
+    setShowScrollBtn(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, []);
+
   const handleLogScroll = useCallback(() => {
     const el = logRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     pinnedRef.current = distanceFromBottom <= 140;
+    setShowScrollBtn(distanceFromBottom > 180);
   }, []);
 
   useEffect(() => {
     if (!isFresh) {
       pinnedRef.current = true;
+      setShowScrollBtn(false);
       scrollToBottomIfPinned();
     }
   }, [conversation?.id, isFresh, messages.length, isThinking, scrollToBottomIfPinned]);
@@ -302,6 +313,7 @@ export function ChatWorkspace({
                       thoughtSteps={msg.thoughtSteps}
                       thoughtDurationMs={msg.thoughtDurationMs}
                       sources={msg.sourceDocuments ?? []}
+                      followUps={msg.followUps ?? []}
                       stoppedInitially={msg.stopped}
                       headerNote={headerNote}
                       onStreamProgress={scrollToBottomIfPinned}
@@ -309,6 +321,7 @@ export function ChatWorkspace({
                       onCopy={onCopyText}
                       onRetry={retryPrompt ? () => onSendMessage(retryPrompt) : undefined}
                       onInspectPage={onInspectPage}
+                      onSelectFollowUp={!isBusy && !kbUnavailable ? onSendMessage : undefined}
                     />
                     {showTimestamps && !shouldStream && (
                       <p className="mt-2 text-[11px] text-[rgba(242,242,245,0.44)] tabular-nums">
@@ -331,8 +344,19 @@ export function ChatWorkspace({
             </div>
           </div>
 
-          {/* Pinned bottom composer dock */}
-          <div className="shrink-0 px-3 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:pb-4">
+          {/* Pinned bottom composer dock with floating scroll-to-bottom button */}
+          <div className="relative shrink-0 px-3 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:pb-4">
+            {showScrollBtn && (
+              <button
+                type="button"
+                onClick={scrollToBottomSmooth}
+                aria-label="Scroll to latest message"
+                className="scroll-bottom-btn glass-surface absolute -top-11 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#F2F2F5] shadow-lg"
+              >
+                <ArrowDown className="h-3.5 w-3.5 text-[#C9B8FF]" />
+                Latest
+              </button>
+            )}
             <div className="mx-auto w-full max-w-[760px]">
               <ComposerPill
                 value={composerValue}

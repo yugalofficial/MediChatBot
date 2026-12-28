@@ -110,6 +110,7 @@ export interface ChatApiResult {
   latencyMs: number;
   provider: string;
   sourceDocuments: SourcePassage[];
+  followUps?: string[];
 }
 
 export interface ChatApiKeyMissing {
@@ -127,14 +128,15 @@ export interface ChatApiFailure {
 
 export async function sendChatQuery(
   prompt: string,
-  topK: number
+  topK: number,
+  preferredProvider: 'auto' | 'gemini' | 'groq' | 'grok' = 'auto'
 ): Promise<ChatApiResult | ChatApiKeyMissing | ChatApiFailure> {
   if (runtimeMode !== 'static') {
     try {
       const response = await fetch('./api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, topK }),
+        body: JSON.stringify({ prompt, topK, preferredProvider }),
       });
 
       const contentType = response.headers.get('content-type') || '';
@@ -144,6 +146,7 @@ export async function sendChatQuery(
           latencyMs?: number;
           provider?: string;
           sourceDocuments?: SourcePassage[];
+          followUps?: string[];
           code?: string;
           error?: string;
         };
@@ -155,6 +158,7 @@ export async function sendChatQuery(
             latencyMs: data.latencyMs ?? 0,
             provider: data.provider ?? 'MediChat',
             sourceDocuments: data.sourceDocuments ?? [],
+            followUps: data.followUps ?? [],
           };
         }
 
@@ -186,7 +190,7 @@ export async function sendChatQuery(
     ok: false,
     code: 'STATIC_HOSTING',
     error:
-      'Running in static GitHub Pages mode (no backend server). Showing the real matching medical passages retrieved directly in your browser. Run the Node/Express or Python/Streamlit backend with GROQ_API_KEY or GEMINI_API_KEY for synthesized AI answers.',
+      'Running in static GitHub Pages mode (no backend server). Showing the real matching medical passages retrieved directly in your browser. Deploy the Node/Express backend with GEMINI_API_KEY, GROQ_API_KEY, or XAI_API_KEY for live synthesized AI answers.',
     sourceDocuments: toSourcePassages(hits),
   };
 }

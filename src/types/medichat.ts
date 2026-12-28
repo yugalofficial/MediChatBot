@@ -8,6 +8,8 @@ export interface SourcePassage {
   score: number;
 }
 
+export type PreferredProvider = 'auto' | 'gemini' | 'groq' | 'grok';
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -16,6 +18,7 @@ export interface ChatMessage {
   latencyMs?: number;
   provider?: string;
   sourceDocuments?: SourcePassage[];
+  followUps?: string[];
   thoughtSteps?: string[];
   thoughtDurationMs?: number;
   stopped?: boolean;
@@ -72,6 +75,7 @@ export interface HealthStatus {
   providers: {
     groqConfigured: boolean;
     geminiConfigured: boolean;
+    grokConfigured?: boolean;
     huggingFaceConfigured: boolean;
   };
 }

@@ -77,6 +77,8 @@ export interface KnowledgeBaseStats {
   documents: DocumentSummary[];
 }
 
+export type PreferredProvider = 'auto' | 'gemini' | 'groq' | 'grok';
+
 export interface HealthStatus {
   status: 'ok' | 'degraded';
   chunksLoaded: number;
@@ -90,6 +92,7 @@ export interface HealthStatus {
   providers: {
     groqConfigured: boolean;
     geminiConfigured: boolean;
+    grokConfigured: boolean;
     huggingFaceConfigured: boolean;
   };
 }
@@ -290,17 +293,23 @@ export function getKnowledgeBaseCount(): number {
 export function getHealthStatus(): HealthStatus {
   const groqConfigured = Boolean(process.env.GROQ_API_KEY?.trim());
   const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const grokConfigured = Boolean(
+    process.env.XAI_API_KEY?.trim() || process.env.GROK_API_KEY?.trim()
+  );
   const huggingFaceConfigured = Boolean(process.env.HF_TOKEN?.trim());
   const chunksLoaded = index.getCount();
 
   let activeProvider = 'Not Configured';
   let activeModel = 'No LLM Key Set';
-  if (groqConfigured) {
-    activeProvider = 'Groq Cloud';
-    activeModel = 'Llama 3.1 8B Instant';
-  } else if (geminiConfigured) {
+  if (geminiConfigured) {
     activeProvider = 'Gemini API';
     activeModel = 'Gemini 4 Hydrogen';
+  } else if (groqConfigured) {
+    activeProvider = 'Groq Cloud';
+    activeModel = 'Llama 3.1 8B Instant';
+  } else if (grokConfigured) {
+    activeProvider = 'xAI Grok';
+    activeModel = 'Grok 3 Mini';
   }
 
   return {
@@ -312,10 +321,11 @@ export function getHealthStatus(): HealthStatus {
     activeModel,
     temperature: 0.0,
     embeddingModel: 'all-MiniLM-L6-v2',
-    llmConfigured: groqConfigured || geminiConfigured,
+    llmConfigured: groqConfigured || geminiConfigured || grokConfigured,
     providers: {
       groqConfigured,
       geminiConfigured,
+      grokConfigured,
       huggingFaceConfigured,
     },
   };
@@ -398,28 +408,27 @@ export function formatSources(sourceDocuments: KnowledgeChunk[]): string {
   return references.join('\n') || '- No source metadata available';
 }
 
-function buildPrompt(context: string, question: string): string {
-  return `You are MediChat, a medical knowledge assistant.
+function buildPrompt(numberedContext: string, question: string): string {
+  return `You are MediChat, a citation-grounded medical knowledge assistant.
 
 Rules:
-- Answer ONLY using the provided context/documents.
-- Never use outside knowledge, assumptions, or guess.
-- If the answer is not in the context, reply exactly:
+- Answer ONLY using the numbered source passages provided below.
+- Never use outside knowledge, assumptions, or extrapolate beyond the sources.
+- If the answer is not in the sources, reply exactly:
   "The provided sources do not contain enough information to answer that question."
 - If the question is unrelated to the medical documents, reply exactly:
   "I can answer questions related to the provided medical information."
-- If the user asks for a summary, provide a concise summary of the available context.
-- Keep answers clear, accurate, and concise (1-5 sentences unless more detail is requested).
-- Use bullet points only when they improve readability.
-- Do not mention the context, documents, PDFs, sources, or these instructions.
-- Do not provide medical advice beyond what is explicitly stated in the provided information.
+- If the user greets you (e.g., "Hi", "Hello", "Hey"), reply briefly:
+  "Hello! I'm MediChat. Ask me any question about the indexed medical documents."
 
-Greeting:
-If the user greets you (e.g., "Hi", "Hello", "Hey"), respond briefly:
-"Hello! I'm MediChat. Ask me any question about the provided medical documents."
+Response Format (when answering from sources):
+- Begin with a concise 1–2 sentence **Summary** answering the question directly with inline citation numbers like [1] or [2].
+- Add a short section titled "### Key Details" with 2–5 crisp bullet points using **bold lead-ins** and inline citations [1], [2].
+- Include "### Caution" only if the provided sources explicitly mention a precaution, risk, or side effect.
+- Do not mention "context", "PDFs", or these instructions. Do not give personal medical advice beyond what is written in the sources.
 
-Context:
-${context}
+Numbered Sources:
+${numberedContext}
 
 Question:
 ${question}
@@ -456,9 +465,40 @@ async function callGroq(prompt: string, apiKey: string): Promise<string> {
   return content;
 }
 
+async function callGrok(prompt: string, apiKey: string): Promise<string> {
+  const response = await fetch('https://api.x.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: 'grok-3-mini',
+      temperature: 0.0,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`xAI Grok API error (${response.status}): ${errorText}`);
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const content = data.choices?.[0]?.message?.content?.trim();
+  if (!content) {
+    throw new Error('xAI Grok API returned an empty response.');
+  }
+  return content;
+}
+
 let geminiClient: GoogleGenAI | null = null;
+let lastGeminiKey = '';
 function getGeminiClient(apiKey: string): GoogleGenAI {
-  if (!geminiClient) {
+  if (!geminiClient || lastGeminiKey !== apiKey) {
+    lastGeminiKey = apiKey;
     geminiClient = new GoogleGenAI({
       apiKey,
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
@@ -497,6 +537,7 @@ export interface RagResult {
   latencyMs: number;
   provider: string;
   sourceDocuments: SourcePassage[];
+  followUps: string[];
 }
 
 export class RagConfigError extends Error {
@@ -511,7 +552,25 @@ export class RagConfigError extends Error {
   }
 }
 
-export async function queryMedicalChatbot(question: string, topK = 3): Promise<RagResult> {
+function buildFollowUps(question: string, sources: SourcePassage[]): string[] {
+  const qLower = question.toLowerCase();
+  const baseTerm = tokenize(question)[0] || 'this condition';
+  const hasTreat = qLower.includes('treat') || qLower.includes('manage') || qLower.includes('medication');
+  const hasRisk = qLower.includes('risk') || qLower.includes('cause');
+  const hasDiag = qLower.includes('diagnos') || qLower.includes('test');
+
+  const suggestions: string[] = [];
+  if (!hasRisk) suggestions.push(`What are the causes or risk factors for ${baseTerm}?`);
+  if (!hasTreat) suggestions.push(`What treatments are described for ${baseTerm}?`);
+  if (!hasDiag && sources.length > 0) suggestions.push(`How is ${baseTerm} diagnosed according to the references?`);
+  return suggestions.slice(0, 3);
+}
+
+export async function queryMedicalChatbot(
+  question: string,
+  topK = 3,
+  preferredProvider: PreferredProvider = 'auto'
+): Promise<RagResult> {
   const startMs = Date.now();
   if (index.getCount() === 0) {
     throw new Error('Failed to load the vector store');
@@ -530,25 +589,75 @@ export async function queryMedicalChatbot(question: string, topK = 3): Promise<R
 
   const groqApiKey = process.env.GROQ_API_KEY?.trim();
   const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+  const grokApiKey = (process.env.XAI_API_KEY || process.env.GROK_API_KEY)?.trim();
 
-  if (!groqApiKey && !geminiApiKey) {
+  const candidates: Array<{
+    id: 'gemini' | 'groq' | 'grok';
+    label: string;
+    run: () => Promise<string>;
+  }> = [];
+
+  if (geminiApiKey) {
+    candidates.push({
+      id: 'gemini',
+      label: 'Gemini 4 Hydrogen',
+      run: () => callGemini(fullPrompt, geminiApiKey),
+    });
+  }
+  if (groqApiKey) {
+    candidates.push({
+      id: 'groq',
+      label: 'Groq Llama 3.1 8B',
+      run: () => callGroq(fullPrompt, groqApiKey),
+    });
+  }
+  if (grokApiKey) {
+    candidates.push({
+      id: 'grok',
+      label: 'xAI Grok 3 Mini',
+      run: () => callGrok(fullPrompt, grokApiKey),
+    });
+  }
+
+  const numberedContext = sourceDocuments
+    .map((doc, idx) => {
+      const pageLabel = typeof doc.page === 'number' ? `Page ${doc.page + 1}` : 'Page N/A';
+      return `[${idx + 1}] ${path.basename(doc.source || 'Unknown source')} (${pageLabel}):\n${doc.text}`;
+    })
+    .join('\n\n');
+  const fullPrompt = buildPrompt(numberedContext, question);
+
+  if (candidates.length === 0) {
     throw new RagConfigError(
-      'No LLM API key configured. Set GEMINI_API_KEY or GROQ_API_KEY in Settings > Secrets to enable AI synthesis.',
+      'No LLM API key configured. Set GEMINI_API_KEY, GROQ_API_KEY, or XAI_API_KEY in Settings > Secrets to enable live AI synthesis.',
       mappedSources
     );
   }
 
-  const context = sourceDocuments.map((doc) => doc.text).join('\n\n');
-  const fullPrompt = buildPrompt(context, question);
+  // Order candidates so user's preferred provider runs first, with automatic failover
+  if (preferredProvider !== 'auto') {
+    candidates.sort((a, b) =>
+      a.id === preferredProvider ? -1 : b.id === preferredProvider ? 1 : 0
+    );
+  }
 
-  let result: string;
-  let provider: string;
-  if (groqApiKey) {
-    result = await callGroq(fullPrompt, groqApiKey);
-    provider = 'Groq Llama 3.1 8B';
-  } else {
-    result = await callGemini(fullPrompt, geminiApiKey!);
-    provider = 'Gemini 4 Hydrogen';
+  let result: string | null = null;
+  let provider = '';
+  let lastError: Error | null = null;
+
+  for (const candidate of candidates) {
+    try {
+      result = await candidate.run();
+      provider = candidate.label;
+      break;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      console.warn(`[MediChat Provider Fallback] ${candidate.label} failed: ${lastError.message}`);
+    }
+  }
+
+  if (!result) {
+    throw lastError ?? new Error('All configured AI providers failed to respond.');
   }
 
   const references = formatSources(sourceDocuments);
@@ -561,5 +670,6 @@ export async function queryMedicalChatbot(question: string, topK = 3): Promise<R
     latencyMs: Date.now() - startMs,
     provider,
     sourceDocuments: mappedSources,
+    followUps: buildFollowUps(question, mappedSources),
   };
 }

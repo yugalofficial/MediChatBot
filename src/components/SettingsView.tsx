@@ -1,11 +1,20 @@
-import { Cpu, Database, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
-import type { HealthStatus, KnowledgeBaseStats } from '../types/medichat';
+import { CheckCircle2, CircleDashed, Cpu, Database, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
+import type { HealthStatus, KnowledgeBaseStats, PreferredProvider } from '../types/medichat';
+
+const PROVIDER_OPTIONS: { value: PreferredProvider; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'gemini', label: 'Gemini' },
+  { value: 'groq', label: 'Groq' },
+  { value: 'grok', label: 'Grok' },
+];
 
 interface SettingsViewProps {
   showTimestamps: boolean;
   onToggleTimestamps: () => void;
   topK: number;
   onChangeTopK: (k: number) => void;
+  preferredProvider: PreferredProvider;
+  onChangePreferredProvider: (provider: PreferredProvider) => void;
   health: HealthStatus | null;
   stats: KnowledgeBaseStats | null;
   conversationCount: number;
@@ -17,11 +26,33 @@ export function SettingsView({
   onToggleTimestamps,
   topK,
   onChangeTopK,
+  preferredProvider,
+  onChangePreferredProvider,
   health,
   stats,
   conversationCount,
   onRequestClearAll,
 }: SettingsViewProps) {
+  const providerRows = [
+    {
+      name: 'Google Gemini',
+      envVar: 'GEMINI_API_KEY',
+      configured: Boolean(health?.providers.geminiConfigured),
+      model: 'gemini-2.5-flash',
+    },
+    {
+      name: 'Groq Cloud',
+      envVar: 'GROQ_API_KEY',
+      configured: Boolean(health?.providers.groqConfigured),
+      model: 'llama-3.1-8b-instant',
+    },
+    {
+      name: 'xAI Grok',
+      envVar: 'XAI_API_KEY',
+      configured: Boolean(health?.providers.grokConfigured),
+      model: 'grok-3-mini',
+    },
+  ];
   return (
     <div className="space-y-6">
       <div>
@@ -124,6 +155,71 @@ export function SettingsView({
             </div>
 
             <div className="border-t border-[rgba(242,242,245,0.08)] pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#F2F2F5]">
+                  Preferred provider routing
+                </span>
+                <span className="font-mono text-[11px] text-[rgba(242,242,245,0.52)]">
+                  Failover active
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Preferred AI provider"
+                className="mt-2.5 grid grid-cols-4 gap-1 rounded-xl border border-[rgba(242,242,245,0.12)] bg-[rgba(7,5,12,0.55)] p-1"
+              >
+                {PROVIDER_OPTIONS.map((opt) => {
+                  const selected = preferredProvider === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => onChangePreferredProvider(opt.value)}
+                      className={`rounded-lg px-2 py-1.5 text-xs font-medium transition-all ${
+                        selected
+                          ? 'bg-[rgba(201,184,255,0.22)] text-[#F2F2F5] shadow-sm'
+                          : 'text-[rgba(242,242,245,0.56)] hover:text-[#F2F2F5]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-3 space-y-2">
+                {providerRows.map((row) => (
+                  <div
+                    key={row.envVar}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[rgba(242,242,245,0.08)] bg-[rgba(7,5,12,0.4)] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-[#F2F2F5]">{row.name}</p>
+                      <p className="truncate font-mono text-[10px] text-[rgba(242,242,245,0.46)]">
+                        {row.model} · {row.envVar}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                        row.configured
+                          ? 'border-[rgba(201,184,255,0.38)] bg-[rgba(201,184,255,0.12)] text-[#C9B8FF]'
+                          : 'border-[rgba(242,242,245,0.12)] bg-white/5 text-[rgba(242,242,245,0.48)]'
+                      }`}
+                    >
+                      {row.configured ? (
+                        <CheckCircle2 className="h-3 w-3" />
+                      ) : (
+                        <CircleDashed className="h-3 w-3" />
+                      )}
+                      {row.configured ? 'Configured' : 'Not set'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-[rgba(242,242,245,0.08)] pt-4">
               <div className="flex items-center justify-between">
                 <label htmlFor="topk-range" className="text-xs font-medium text-[#F2F2F5]">
                   Retrieved context passages (Top-K)
@@ -200,8 +296,10 @@ export function SettingsView({
           <ul className="mt-4 space-y-2.5 text-xs leading-relaxed text-[rgba(242,242,245,0.72)]">
             <li>
               <strong className="text-[#F2F2F5]">API key protection:</strong> Server-side LLM
-              credentials (<code className="font-mono">GROQ_API_KEY</code>,{' '}
-              <code className="font-mono">GEMINI_API_KEY</code>) are never exposed to the browser.
+              credentials (<code className="font-mono">GEMINI_API_KEY</code>,{' '}
+              <code className="font-mono">GROQ_API_KEY</code>,{' '}
+              <code className="font-mono">XAI_API_KEY</code>) are read only from server environment
+              variables and never exposed to the browser.
             </li>
             <li>
               <strong className="text-[#F2F2F5]">Local chat storage:</strong> Conversation history

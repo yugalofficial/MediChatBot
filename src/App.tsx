@@ -17,6 +17,7 @@ import type {
   Conversation,
   HealthStatus,
   KnowledgeBaseStats,
+  PreferredProvider,
   SourcePassage,
 } from './types/medichat';
 
@@ -24,7 +25,20 @@ const STORAGE_KEYS = {
   conversations: 'medichat_conversations_v1',
   topK: 'medichat_topk_v1',
   timestamps: 'medichat_timestamps_v1',
+  provider: 'medichat_provider_v1',
 };
+
+function loadStoredProvider(): PreferredProvider {
+  try {
+    const val = localStorage.getItem(STORAGE_KEYS.provider);
+    if (val === 'gemini' || val === 'groq' || val === 'grok' || val === 'auto') {
+      return val;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
 
 type ViewTransitionDoc = Document & {
   startViewTransition?: (cb: () => void) => {
@@ -76,6 +90,21 @@ function runWithViewTransition(update: () => void): Promise<void> {
   return Promise.resolve();
 }
 
+function buildFallbackFollowUps(prompt: string, passages: SourcePassage[]): string[] {
+  const clean = prompt.trim().replace(/[?.!]+$/, '');
+  const topic = clean.length > 36 ? clean.slice(0, 36).trim() : clean;
+  const firstPage = passages.find((p) => typeof p.page === 'number')?.page;
+  const list: string[] = [];
+  if (topic) {
+    list.push(`What are the symptoms or indicators related to ${topic}?`);
+    list.push(`Summarize key risk factors or causes mentioned for ${topic}.`);
+  }
+  if (typeof firstPage === 'number') {
+    list.push(`What else appears on page ${firstPage + 1} of the reference PDF?`);
+  }
+  return list.slice(0, 3);
+}
+
 function formatKeylessRetrievalMarkdown(
   notice: string,
   passages: SourcePassage[]
@@ -91,15 +120,15 @@ function formatKeylessRetrievalMarkdown(
 
   if (deduped.length === 0) {
     return {
-      markdown: `${notice}\n\nNo matching passages were found in the indexed corpus for that query. Try a broader clinical keyword or browse the Document Library directly.`,
+      markdown: `> **Passage Retrieval Mode:** ${notice}\n\nNo matching passages were found in the indexed corpus for that query. Try a broader clinical keyword or browse the Document Library directly.`,
       deduped,
     };
   }
 
   const lines = [
-    notice,
+    `> **Passage Retrieval Mode:** ${notice}`,
     '',
-    'Here are the highest-ranked passages retrieved directly from the indexed medical reference corpus:',
+    '### Top Retrieved Passages',
     '',
   ];
 
@@ -108,10 +137,10 @@ function formatKeylessRetrievalMarkdown(
     const pageText = typeof p.page === 'number' ? `Page ${p.page + 1}` : 'Page N/A';
     const compactExcerpt = p.excerpt.replace(/\s+/g, ' ').trim();
     const clipped =
-      compactExcerpt.length > 340
-        ? `${compactExcerpt.slice(0, 340).trim()}…`
+      compactExcerpt.length > 360
+        ? `${compactExcerpt.slice(0, 360).trim()}…`
         : compactExcerpt;
-    lines.push(`- **${p.source} (${pageText})**: ${clipped} [${num}]`);
+    lines.push(`- **${p.source} · ${pageText}:** ${clipped} [${num}]`);
   });
 
   return { markdown: lines.join('\n'), deduped };
@@ -138,6 +167,8 @@ export function App() {
       return 3;
     }
   });
+
+  const [preferredProvider, setPreferredProvider] = useState<PreferredProvider>(loadStoredProvider);
 
   const [conversations, setConversations] = useState<Conversation[]>(loadStoredConversations);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(() => {
@@ -189,6 +220,14 @@ export function App() {
       // Ignore storage errors
     }
   }, [showTimestamps]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.provider, preferredProvider);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [preferredProvider]);
 
   useEffect(() => {
     try {
@@ -407,7 +446,7 @@ export function App() {
     setLiveThinkingText(step1);
 
     try {
-      const response = await sendChatQuery(prompt, topK);
+      const response = await sendChatQuery(prompt, topK, preferredProvider);
       if (requestSeqRef.current !== reqId) return;
 
       const sourceList: SourcePassage[] =
@@ -451,6 +490,7 @@ export function App() {
             failedQuery: prompt,
             timestamp: new Date().toISOString(),
             sourceDocuments: deduped,
+            followUps: buildFallbackFollowUps(prompt, deduped),
             thoughtSteps,
             thoughtDurationMs: elapsedMs,
             status: 'key_missing',
@@ -488,6 +528,7 @@ export function App() {
         latencyMs: response.latencyMs,
         provider: response.provider,
         sourceDocuments: sourceList,
+        followUps: response.followUps ?? [],
         thoughtSteps,
         thoughtDurationMs: elapsedMs,
         status: isNoContext ? 'no_context' : 'ok',
@@ -598,7 +639,7 @@ export function App() {
 
       const startedAt = performance.now();
       try {
-        const response = await sendChatQuery(prompt, topK);
+        const response = await sendChatQuery(prompt, topK, preferredProvider);
         const sourceList: SourcePassage[] =
           'sourceDocuments' in response && Array.isArray(response.sourceDocuments)
             ? response.sourceDocuments
@@ -650,6 +691,7 @@ export function App() {
           latencyMs: response.latencyMs,
           provider: response.provider,
           sourceDocuments: sourceList,
+          followUps: response.followUps ?? [],
           thoughtSteps: ['Transcribed voice question', 'Synthesized grounded answer'],
           thoughtDurationMs: elapsedMs,
           status: 'ok',
@@ -667,7 +709,7 @@ export function App() {
         return { answer: '', sources: [], error: message };
       }
     },
-    [activeConversationId, conversations, topK]
+    [activeConversationId, conversations, preferredProvider, topK]
   );
 
   return (
@@ -716,7 +758,7 @@ export function App() {
             />
           ) : (
             <div className="quiet-scroll h-full overflow-y-auto overflow-x-hidden px-4 pb-[calc(32px+env(safe-area-inset-bottom))] pt-[calc(14px+env(safe-area-inset-top))] sm:px-8 sm:pt-8">
-              <div className="mx-auto w-full max-w-[1040px]">
+              <div key={activeView} className="view-enter mx-auto w-full max-w-[1040px]">
                 {/* Mobile drawer button for secondary views */}
                 <div className="mb-4 flex items-center min-[820px]:hidden">
                   <button
@@ -768,6 +810,8 @@ export function App() {
                     onToggleTimestamps={() => setShowTimestamps((prev) => !prev)}
                     topK={topK}
                     onChangeTopK={setTopK}
+                    preferredProvider={preferredProvider}
+                    onChangePreferredProvider={setPreferredProvider}
                     health={health}
                     stats={stats}
                     conversationCount={conversations.length}
