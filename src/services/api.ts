@@ -7,21 +7,31 @@ import type {
 } from '../types/medichat';
 import { clientIndex, toSourcePassages } from './localRag';
 
-let runtimeMode: 'unknown' | 'server' | 'static' = 'unknown';
+function isKnownStaticHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.github.io');
+}
+
+let runtimeMode: 'unknown' | 'server' | 'static' = isKnownStaticHost() ? 'static' : 'unknown';
 
 export function getRuntimeMode(): 'unknown' | 'server' | 'static' {
   return runtimeMode;
 }
 
 async function fetchJsonIfOk<T>(url: string, init?: RequestInit): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 3500);
   try {
-    const res = await fetch(url, init);
+    const res = await fetch(url, { ...init, signal: controller.signal });
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return null;
     return (await res.json()) as T;
   } catch {
     return null;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 

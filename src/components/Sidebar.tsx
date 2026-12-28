@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -54,6 +54,15 @@ export function Sidebar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen, onCloseMobile]);
+
   const groupedRecent = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = conversations.filter((conv) => {
@@ -108,7 +117,7 @@ export function Sidebar({
   }
 
   const sidebarBody = (
-    <div className="flex h-full flex-col border-r border-[rgba(242,242,245,0.12)] bg-[rgba(7,5,12,0.72)] backdrop-blur-[22px]">
+    <div className="flex h-full flex-col border-r border-[rgba(242,242,245,0.12)] bg-[rgba(7,5,12,0.82)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] backdrop-blur-[22px]">
       {/* Brand mark */}
       <div className="flex items-center justify-between px-4 pb-4 pt-5">
         <button
@@ -303,7 +312,7 @@ export function Sidebar({
   return (
     <>
       {/* Desktop fixed 264px sidebar */}
-      <aside className="hidden h-screen w-[264px] shrink-0 min-[820px]:block">
+      <aside className="hidden h-[100dvh] w-[264px] shrink-0 min-[820px]:block">
         {sidebarBody}
       </aside>
 
@@ -311,11 +320,11 @@ export function Sidebar({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex min-[820px]:hidden" role="dialog" aria-modal="true">
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 h-full w-[264px] max-w-[85vw] shadow-2xl">
+          <aside className="relative z-10 h-[100dvh] w-[272px] max-w-[85vw] shadow-2xl">
             {sidebarBody}
           </aside>
         </div>

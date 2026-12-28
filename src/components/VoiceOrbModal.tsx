@@ -608,8 +608,11 @@ export function VoiceOrbModal({
     let slowFrames = 0;
 
     const resize = () => {
-      const w = Math.max(1, Math.floor(window.innerWidth * resScale));
-      const h = Math.max(1, Math.floor(window.innerHeight * resScale));
+      const rect = canvas.getBoundingClientRect();
+      const baseW = rect.width || window.innerWidth;
+      const baseH = rect.height || window.innerHeight;
+      const w = Math.max(1, Math.floor(baseW * resScale));
+      const h = Math.max(1, Math.floor(baseH * resScale));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -799,7 +802,7 @@ export function VoiceOrbModal({
 
   return (
     <div
-      className="voice-orb-overlay flex flex-col items-center justify-between"
+      className="voice-orb-overlay quiet-scroll"
       data-state={effectiveState}
       role="dialog"
       aria-modal="true"
@@ -807,22 +810,22 @@ export function VoiceOrbModal({
       onPointerMove={handlePointerMove}
     >
       {/* Fullscreen WebGL canvas behind everything */}
-      <canvas ref={canvasRef} aria-hidden="true" className="fixed inset-0 h-full w-full" />
+      <canvas ref={canvasRef} aria-hidden="true" className="fixed inset-0 h-full w-full pointer-events-none" />
 
       {/* No-WebGL radial fallback */}
       {!webglSupported && (
         <div
           aria-hidden="true"
-          className="voice-orb-fallback fixed left-1/2 top-[32%] h-[220px] w-[220px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+          className="voice-orb-fallback voice-orb-hit pointer-events-none rounded-full"
         />
       )}
 
       {/* 7% film grain */}
       <div className="voice-orb-grain" aria-hidden="true" />
 
-      {/* Top bar: brand hint + voice mute + close button */}
-      <header className="relative z-10 flex w-full items-center justify-between px-5 py-5 sm:px-8">
-        <span className="text-xs font-medium tracking-wide text-[rgba(242,242,245,0.58)]">
+      {/* Fixed top bar so Close & Mute are always visible on every screen */}
+      <header className="fixed inset-x-0 top-0 z-20 flex items-center justify-between px-4 pb-2 pt-[calc(16px+env(safe-area-inset-top))] sm:px-8 sm:pt-5">
+        <span className="text-xs font-medium tracking-wide text-[rgba(242,242,245,0.62)]">
           MediChat Voice
         </span>
         <div className="flex items-center gap-2">
@@ -833,7 +836,7 @@ export function VoiceOrbModal({
               setVoiceEnabled((v) => !v);
             }}
             aria-label={voiceEnabled ? 'Mute voice answers' : 'Unmute voice answers'}
-            className="voice-secondary-btn inline-flex h-9 w-9 items-center justify-center rounded-full border border-[rgba(242,242,245,0.14)] bg-[rgba(10,10,16,0.5)] text-[rgba(242,242,245,0.82)] backdrop-blur-md transition-colors hover:border-[rgba(242,242,245,0.3)] hover:text-[#f2f2f5]"
+            className="voice-secondary-btn inline-flex h-9 w-9 items-center justify-center rounded-full border border-[rgba(242,242,245,0.16)] bg-[rgba(10,10,16,0.6)] text-[rgba(242,242,245,0.86)] backdrop-blur-md transition-colors hover:border-[rgba(242,242,245,0.34)] hover:text-[#f2f2f5]"
           >
             {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
           </button>
@@ -845,7 +848,7 @@ export function VoiceOrbModal({
               onClose();
             }}
             aria-label="Close voice assistant"
-            className="voice-secondary-btn inline-flex items-center gap-1.5 rounded-full border border-[rgba(242,242,245,0.14)] bg-[rgba(10,10,16,0.5)] px-3.5 py-2 text-xs font-medium text-[rgba(242,242,245,0.88)] backdrop-blur-md transition-colors hover:border-[rgba(242,242,245,0.3)] hover:text-[#f2f2f5]"
+            className="voice-secondary-btn inline-flex items-center gap-1.5 rounded-full border border-[rgba(242,242,245,0.16)] bg-[rgba(10,10,16,0.6)] px-3.5 py-2 text-xs font-medium text-[rgba(242,242,245,0.9)] backdrop-blur-md transition-colors hover:border-[rgba(242,242,245,0.34)] hover:text-[#f2f2f5]"
           >
             <X className="h-3.5 w-3.5" />
             <span>Close</span>
@@ -853,16 +856,18 @@ export function VoiceOrbModal({
         </div>
       </header>
 
-      {/* Clickable hit target centered over the glass orb (50% across, 32% down) */}
+      {/* Clickable hit target aligned precisely over the WebGL glass orb */}
       <button
         type="button"
         onClick={handleOrbPress}
         aria-label={isListening ? 'Stop listening' : 'Press orb to flare and speak'}
-        className="fixed left-1/2 top-[32%] z-10 h-[230px] w-[230px] -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--tone)]"
+        className="voice-orb-hit z-10 cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--tone)]"
       />
 
-      {/* Lower-center status headline, log, controls */}
-      <div className="relative z-10 mt-auto flex w-full max-w-[620px] flex-col items-center px-5 pb-6 pt-[44vh] text-center sm:pb-8">
+      {/* Scroll-safe foreground column starting cleanly below the orb */}
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-[640px] flex-col items-center px-4 pb-[calc(24px+env(safe-area-inset-bottom))] text-center sm:px-6 sm:pb-8">
+        <div className="voice-orb-spacer pointer-events-none" aria-hidden="true" />
+
         {/* Live status headline */}
         <div aria-live="polite" className="voice-stagger" style={{ animationDelay: '70ms' }}>
           <h2 className="voice-orb-headline">{headline}</h2>
@@ -870,7 +875,7 @@ export function VoiceOrbModal({
 
         {/* Secondary line (gets light shimmer band when thinking) */}
         <p
-          className={`voice-stagger mt-3 max-w-[500px] text-[15px] leading-relaxed ${
+          className={`voice-stagger mt-2.5 max-w-[520px] break-words text-[14px] leading-relaxed sm:mt-3 sm:text-[15px] ${
             effectiveState === 'thinking' ? 'voice-orb-sweep' : 'voice-orb-secondary'
           }`}
           style={{ animationDelay: '140ms' }}
@@ -881,7 +886,7 @@ export function VoiceOrbModal({
         {/* Spoken answer preview when Done */}
         {effectiveState === 'done' && answerText && (
           <div
-            className="voice-stagger mt-4 max-h-[120px] w-full overflow-y-auto rounded-2xl border border-[rgba(242,242,245,0.12)] bg-[rgba(12,12,18,0.62)] px-4 py-3 text-left text-[13px] leading-relaxed text-[rgba(242,242,245,0.88)] backdrop-blur-md quiet-scroll"
+            className="voice-stagger quiet-scroll mt-4 max-h-[140px] w-full overflow-y-auto break-words rounded-2xl border border-[rgba(242,242,245,0.14)] bg-[rgba(12,12,18,0.72)] px-4 py-3 text-left text-[13px] leading-relaxed text-[rgba(242,242,245,0.9)] backdrop-blur-md"
             style={{ animationDelay: '180ms' }}
           >
             <p>{truncatedAnswer}</p>
@@ -891,13 +896,13 @@ export function VoiceOrbModal({
         {/* Short 4-row step log */}
         {logs.length > 0 && (
           <ul
-            className="voice-stagger mt-4 w-full max-w-[420px] space-y-1.5 text-left text-[13px]"
+            className="voice-stagger mt-4 w-full max-w-[440px] space-y-1.5 text-left text-[13px]"
             style={{ animationDelay: '210ms' }}
           >
             {logs.map((step) => (
               <li
                 key={step.id}
-                className="flex items-center justify-between gap-3 rounded-lg px-2 py-1 text-[rgba(242,242,245,0.78)]"
+                className="flex items-center justify-between gap-3 rounded-lg bg-[rgba(10,10,16,0.45)] px-2.5 py-1.5 text-[rgba(242,242,245,0.82)] backdrop-blur-sm"
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   {step.status === 'running' ? (
@@ -908,7 +913,7 @@ export function VoiceOrbModal({
                   <span className="truncate">{step.label}</span>
                 </span>
                 {step.elapsedMs !== undefined && (
-                  <span className="shrink-0 font-mono text-[11px] text-[rgba(242,242,245,0.44)] tabular-nums">
+                  <span className="shrink-0 font-mono text-[11px] text-[rgba(242,242,245,0.48)] tabular-nums">
                     {(step.elapsedMs / 1000).toFixed(1)}s
                   </span>
                 )}
@@ -935,7 +940,7 @@ export function VoiceOrbModal({
               <button
                 type="button"
                 onClick={startListening}
-                className="voice-secondary-btn inline-flex items-center gap-2 rounded-full border border-[rgba(242,242,245,0.18)] bg-[rgba(242,242,245,0.06)] px-4 py-2.5 text-sm font-medium text-[#f2f2f5] hover:bg-[rgba(242,242,245,0.12)]"
+                className="voice-secondary-btn inline-flex items-center gap-2 rounded-full border border-[rgba(242,242,245,0.18)] bg-[rgba(242,242,245,0.08)] px-4 py-2.5 text-sm font-medium text-[#f2f2f5] backdrop-blur-sm hover:bg-[rgba(242,242,245,0.14)]"
               >
                 <Mic className="h-3.5 w-3.5" />
                 Re-record
@@ -969,7 +974,7 @@ export function VoiceOrbModal({
               <button
                 type="button"
                 onClick={startListening}
-                className="voice-secondary-btn inline-flex items-center gap-2 rounded-full border border-[rgba(242,242,245,0.18)] bg-[rgba(242,242,245,0.06)] px-4 py-2.5 text-sm font-medium text-[#f2f2f5] hover:bg-[rgba(242,242,245,0.12)]"
+                className="voice-secondary-btn inline-flex items-center gap-2 rounded-full border border-[rgba(242,242,245,0.18)] bg-[rgba(242,242,245,0.08)] px-4 py-2.5 text-sm font-medium text-[#f2f2f5] backdrop-blur-sm hover:bg-[rgba(242,242,245,0.14)]"
               >
                 <Mic className="h-3.5 w-3.5" />
                 Ask again
@@ -978,14 +983,14 @@ export function VoiceOrbModal({
           )}
         </div>
 
-        {/* Fallback text input when browser lacks SpeechRecognition or user wants to edit/type */}
+        {/* Fallback text input when browser lacks SpeechRecognition or user wants to type */}
         {(effectiveState === 'ready' || !speechSupported) && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (manualInput.trim()) void submitVoicePrompt(manualInput);
             }}
-            className="voice-stagger mt-3 flex w-full max-w-[420px] items-center gap-2 rounded-full border border-[rgba(242,242,245,0.12)] bg-[rgba(14,14,20,0.6)] px-4 py-1.5 backdrop-blur-md"
+            className="voice-stagger mt-3 flex w-full max-w-[440px] items-center gap-2 rounded-full border border-[rgba(242,242,245,0.14)] bg-[rgba(14,14,20,0.68)] px-4 py-1.5 backdrop-blur-md"
             style={{ animationDelay: '300ms' }}
           >
             <input
@@ -994,29 +999,29 @@ export function VoiceOrbModal({
               onChange={(e) => setManualInput(e.target.value)}
               placeholder="Or type a question for a voice answer…"
               aria-label="Type a question for a voice answer"
-              className="min-w-0 flex-1 bg-transparent py-1 text-xs text-[#f2f2f5] placeholder:text-[rgba(242,242,245,0.42)] focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent py-1 text-xs text-[#f2f2f5] placeholder:text-[rgba(242,242,245,0.44)] focus:outline-none"
             />
             <button
               type="submit"
               disabled={!manualInput.trim()}
               aria-label="Send typed question"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[rgba(242,242,245,0.14)] text-[#f2f2f5] hover:bg-[rgba(242,242,245,0.24)] disabled:opacity-35"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[rgba(242,242,245,0.14)] text-[#f2f2f5] hover:bg-[rgba(242,242,245,0.24)] disabled:opacity-35"
             >
-              <Send className="h-3 w-3" />
+              <Send className="h-3.5 w-3.5" />
             </button>
           </form>
         )}
 
         {/* Segmented state control: real radio group inside fieldset with hidden legend */}
         <fieldset
-          className="voice-stagger voice-seg-group mt-6 inline-flex items-center rounded-full p-1"
+          className="voice-stagger voice-seg-group mt-6 inline-flex max-w-full flex-wrap items-center justify-center rounded-full p-1"
           style={{ animationDelay: '340ms' }}
         >
           <legend className="sr-only-field">Orb status state</legend>
           {STATE_ORDER.map((stateId) => (
             <label
               key={stateId}
-              className="voice-seg-label rounded-full px-3.5 py-1.5 text-xs font-medium"
+              className="voice-seg-label rounded-full px-3 py-1.5 text-xs font-medium sm:px-3.5"
             >
               <input
                 type="radio"

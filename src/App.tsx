@@ -694,7 +694,7 @@ export function App() {
           onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
-        <main className="relative h-screen min-w-0 overflow-hidden">
+        <main className="relative h-[100dvh] min-w-0 overflow-hidden">
           {activeView === 'chat' ? (
             <ChatWorkspace
               conversation={activeConversation}
@@ -715,7 +715,7 @@ export function App() {
               onOpenVoice={() => setVoiceOpen(true)}
             />
           ) : (
-            <div className="quiet-scroll h-full overflow-y-auto px-4 pb-10 pt-5 sm:px-8 sm:pt-8">
+            <div className="quiet-scroll h-full overflow-y-auto overflow-x-hidden px-4 pb-[calc(32px+env(safe-area-inset-bottom))] pt-[calc(14px+env(safe-area-inset-top))] sm:px-8 sm:pt-8">
               <div className="mx-auto w-full max-w-[1040px]">
                 {/* Mobile drawer button for secondary views */}
                 <div className="mb-4 flex items-center min-[820px]:hidden">

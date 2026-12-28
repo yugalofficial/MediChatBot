@@ -226,7 +226,7 @@ export function DocumentLibraryView({
           onClick={() => setBrowsingDoc(null)}
         >
           <div
-            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[rgba(242,242,245,0.14)] bg-[#120D1D] shadow-2xl"
+            className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[rgba(242,242,245,0.14)] bg-[#120D1D] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-[rgba(242,242,245,0.1)] px-5 py-4">

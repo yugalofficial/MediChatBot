@@ -561,17 +561,17 @@ export function StreamAnswer({
                       type="button"
                       onClick={() => setActiveSourceIdx(isOpen ? null : idx)}
                       aria-expanded={isOpen}
-                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                      className={`inline-flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-colors ${
                         isOpen
                           ? 'border-[rgba(201,184,255,0.45)] bg-[rgba(201,184,255,0.14)] text-[#F2F2F5]'
                           : 'border-[rgba(242,242,245,0.12)] bg-[rgba(42,35,56,0.4)] text-[rgba(242,242,245,0.8)] hover:border-[rgba(201,184,255,0.3)] hover:text-[#F2F2F5]'
                       }`}
                     >
-                      <span className="font-mono text-[10px] font-semibold text-[#C9B8FF] tabular-nums">
+                      <span className="shrink-0 font-mono text-[10px] font-semibold text-[#C9B8FF] tabular-nums">
                         {idx + 1}
                       </span>
-                      <span className="max-w-[200px] truncate">{src.source}</span>
-                      <span className="font-mono text-[11px] text-[rgba(242,242,245,0.54)] tabular-nums">
+                      <span className="min-w-0 max-w-[160px] truncate sm:max-w-[220px]">{src.source}</span>
+                      <span className="shrink-0 font-mono text-[11px] text-[rgba(242,242,245,0.54)] tabular-nums">
                         {pageLabel}
                       </span>
                     </button>
@@ -580,9 +580,9 @@ export function StreamAnswer({
               </div>
 
               {activeSourceIdx !== null && uniqueSources[activeSourceIdx] && (
-                <div className="glass-surface mt-2.5 rounded-2xl p-4 text-xs leading-relaxed text-[rgba(242,242,245,0.84)]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(242,242,245,0.1)] pb-2">
-                    <span className="font-medium text-[#F2F2F5]">
+                <div className="glass-surface mt-2.5 overflow-hidden break-words rounded-2xl p-4 text-xs leading-relaxed text-[rgba(242,242,245,0.84)]">
+                  <div className="flex flex-col gap-1.5 border-b border-[rgba(242,242,245,0.1)] pb-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                    <span className="break-words font-medium text-[#F2F2F5]">
                       [{activeSourceIdx + 1}] {uniqueSources[activeSourceIdx].source}
                       {typeof uniqueSources[activeSourceIdx].page === 'number'
                         ? ` · Page ${uniqueSources[activeSourceIdx].page! + 1}`

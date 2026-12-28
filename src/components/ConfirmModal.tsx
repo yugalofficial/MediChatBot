@@ -125,7 +125,7 @@ export function ToastBanner({
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 right-5 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border border-[rgba(242,242,245,0.16)] bg-[#140E21]/95 px-4 py-3 text-sm font-medium text-[#F2F2F5] shadow-2xl backdrop-blur-[16px]"
+      className="fixed bottom-[calc(16px+env(safe-area-inset-bottom))] left-4 right-4 z-50 flex items-center justify-between gap-2.5 rounded-xl border border-[rgba(242,242,245,0.16)] bg-[#140E21]/95 px-4 py-3 text-sm font-medium text-[#F2F2F5] shadow-2xl backdrop-blur-[16px] sm:left-auto sm:right-5 sm:max-w-sm sm:justify-start"
     >
       {toast.tone === 'error' ? (
         <AlertCircle className="h-4 w-4 shrink-0 text-[#FF6FA0]" />

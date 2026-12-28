@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Menu, RotateCcw, Search } from 'lucide-react';
 import { ComposerPill } from './ComposerPill';
 import { StreamAnswer } from './StreamAnswer';
+import { MediChatGradientMark } from './MediChatBrand';
 import type {
   ChatMessage,
   Conversation,
@@ -132,23 +133,30 @@ export function ChatWorkspace({
     : 'MediChat answers from indexed medical reference documents, and shows which pages support each reply.';
 
   return (
-    <div className="relative h-full w-full min-w-0">
-      {/* Mobile menu trigger (only under 820px) */}
-      <div className="pointer-events-none absolute left-3 top-3 z-20 flex items-center min-[820px]:hidden">
+    <div className="relative flex h-full w-full min-w-0 flex-col">
+      {/* Minimal mobile header bar (<820px) so menu never overlaps messages or greeting */}
+      <div className="flex shrink-0 items-center justify-between border-b border-[rgba(242,242,245,0.08)] bg-[rgba(7,5,12,0.58)] px-3 pb-2.5 pt-[calc(10px+env(safe-area-inset-top))] backdrop-blur-[18px] min-[820px]:hidden">
         <button
           type="button"
           onClick={onOpenMobileSidebar}
           aria-label="Open navigation menu"
-          className="glass-surface pointer-events-auto inline-flex h-9 w-9 items-center justify-center rounded-xl text-[rgba(242,242,245,0.84)] hover:text-[#F2F2F5]"
+          className="glass-surface inline-flex h-9 w-9 items-center justify-center rounded-xl text-[rgba(242,242,245,0.88)] hover:text-[#F2F2F5]"
         >
           <Menu className="h-4 w-4" />
         </button>
+        <div className="flex items-center gap-2">
+          <MediChatGradientMark className="h-6 w-6 shrink-0" />
+          <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#F2F2F5]">
+            MediChat
+          </span>
+        </div>
+        <span className="w-9" aria-hidden="true" />
       </div>
 
       {isFresh ? (
-        <section className="main-fresh quiet-scroll" aria-label="Start a new question">
+        <section className="main-fresh quiet-scroll min-h-0 flex-1" aria-label="Start a new question">
           {/* Row 1: Kinetic greeting */}
-          <div className="flex w-full flex-col items-center justify-end self-end pb-8 pt-10 text-center">
+          <div className="flex w-full flex-col items-center justify-end self-end pb-6 pt-4 text-center sm:pb-8 sm:pt-10">
             <h1 className="hero-greeting max-w-[780px] text-balance text-[#F2F2F5]">
               {GREETING_WORDS.map((word, idx) => (
                 <span key={`${word}-${idx}`} className="hero-word-clip mr-[0.22em] last:mr-0">
@@ -214,21 +222,21 @@ export function ChatWorkspace({
           </div>
         </section>
       ) : (
-        <section className="main-conversation" aria-label="Conversation">
+        <section className="main-conversation min-h-0 flex-1" aria-label="Conversation">
           {/* Scrolling message log */}
           <div
             ref={logRef}
             role="log"
             aria-live="off"
             onScroll={handleLogScroll}
-            className="quiet-scroll flex-1 overflow-y-auto px-4 pb-6 pt-14 min-[820px]:pt-10"
+            className="quiet-scroll flex-1 overflow-y-auto overflow-x-hidden px-3.5 pb-6 pt-5 sm:px-6 min-[820px]:pt-10"
           >
-            <div className="mx-auto w-full max-w-[760px] space-y-7">
+            <div className="mx-auto w-full max-w-[760px] space-y-6 sm:space-y-7">
               {messages.map((msg, idx) => {
                 if (msg.role === 'user') {
                   return (
                     <div key={msg.id} className="msg-enter flex flex-col items-end">
-                      <div className="glass-surface max-w-[85%] rounded-[20px] rounded-br-[4px] border-[rgba(201,184,255,0.2)] bg-[rgba(123,92,255,0.16)] px-4 py-3 text-[15px] leading-relaxed text-[#F2F2F5] sm:max-w-[78%]">
+                      <div className="glass-surface max-w-[90%] break-words rounded-[20px] rounded-br-[4px] border-[rgba(201,184,255,0.2)] bg-[rgba(123,92,255,0.16)] px-4 py-3 text-[15px] leading-relaxed text-[#F2F2F5] sm:max-w-[78%]">
                         <p className="whitespace-pre-wrap">{msg.content}</p>
                       </div>
                       {showTimestamps && (
@@ -324,7 +332,7 @@ export function ChatWorkspace({
           </div>
 
           {/* Pinned bottom composer dock */}
-          <div className="shrink-0 px-4 pb-4 pt-2">
+          <div className="shrink-0 px-3 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 sm:px-4 sm:pb-4">
             <div className="mx-auto w-full max-w-[760px]">
               <ComposerPill
                 value={composerValue}
