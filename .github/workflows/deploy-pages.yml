@@ -26,21 +26,33 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Bun (if bun.lock is present)
+        if: hashFiles('bun.lock') != ''
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Install dependencies
         run: |
-          if [ -f package-lock.json ]; then
+          if [ -f bun.lock ] && command -v bun >/dev/null 2>&1; then
+            bun install --frozen-lockfile || bun install
+          elif [ -f package-lock.json ]; then
             npm ci
           else
-            npm install --no-audit --no-fund
+            npm install --no-audit --no-fund --legacy-peer-deps
           fi
 
       - name: Build static site
         run: npm run build
 
-      - name: Ensure SPA fallback & nojekyll
+      - name: Verify GitHub Pages artifact
         run: |
           touch dist/.nojekyll
+          test -f dist/index.html
+          test -f dist/404.html
+          test -f dist/favicon.svg
           test -f dist/data/knowledge_base.json
+          grep -q './assets/' dist/index.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

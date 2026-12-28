@@ -1,15 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Menu } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { ChatWorkspace } from './components/ChatWorkspace';
-import { HistoryView } from './components/HistoryView';
-import { KnowledgeBaseView } from './components/KnowledgeBaseView';
-import { DocumentLibraryView } from './components/DocumentLibraryView';
-import { SettingsView } from './components/SettingsView';
-import { AboutView } from './components/AboutView';
 import { ConfirmModal, ToastBanner, type ToastMessage } from './components/ConfirmModal';
-import { VoiceOrbModal, type VoiceAnswerResult } from './components/VoiceOrbModal';
+import type { VoiceAnswerResult } from './components/VoiceOrbModal';
+
+const HistoryView = lazy(() =>
+  import('./components/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const KnowledgeBaseView = lazy(() =>
+  import('./components/KnowledgeBaseView').then((m) => ({ default: m.KnowledgeBaseView }))
+);
+const DocumentLibraryView = lazy(() =>
+  import('./components/DocumentLibraryView').then((m) => ({ default: m.DocumentLibraryView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const AboutView = lazy(() =>
+  import('./components/AboutView').then((m) => ({ default: m.AboutView }))
+);
+const VoiceOrbModal = lazy(() =>
+  import('./components/VoiceOrbModal').then((m) => ({ default: m.VoiceOrbModal }))
+);
 import { fetchHealthAndStats, sendChatQuery } from './services/api';
 import type {
   ActiveView,
@@ -771,57 +785,66 @@ export function App() {
                   </button>
                 </div>
 
-                {activeView === 'history' && (
-                  <HistoryView
-                    conversations={conversations}
-                    activeConversationId={activeConversationId}
-                    onSelectConversation={handleSelectConversation}
-                    onNewConversation={handleNewConversation}
-                    onRenameConversation={handleRenameConversation}
-                    onRequestDeleteConversation={(conv) => setDeleteTarget(conv)}
-                    onRequestClearAll={() => setClearAllOpen(true)}
-                  />
-                )}
+                <Suspense
+                  fallback={
+                    <div className="space-y-4 py-2">
+                      <div className="skeleton-shimmer h-10 w-56 rounded-xl border border-[rgba(242,242,245,0.08)]" />
+                      <div className="skeleton-shimmer h-40 w-full rounded-2xl border border-[rgba(242,242,245,0.08)]" />
+                    </div>
+                  }
+                >
+                  {activeView === 'history' && (
+                    <HistoryView
+                      conversations={conversations}
+                      activeConversationId={activeConversationId}
+                      onSelectConversation={handleSelectConversation}
+                      onNewConversation={handleNewConversation}
+                      onRenameConversation={handleRenameConversation}
+                      onRequestDeleteConversation={(conv) => setDeleteTarget(conv)}
+                      onRequestClearAll={() => setClearAllOpen(true)}
+                    />
+                  )}
 
-                {activeView === 'kb' && (
-                  <KnowledgeBaseView
-                    stats={stats}
-                    statsLoading={statsLoading}
-                    health={health}
-                    topK={topK}
-                    onChangeTopK={setTopK}
-                    onRefresh={() => void fetchBackendStatus(true)}
-                    onInspectPage={handleInspectPage}
-                    initialSearchQuery={kbPrefillQuery}
-                  />
-                )}
+                  {activeView === 'kb' && (
+                    <KnowledgeBaseView
+                      stats={stats}
+                      statsLoading={statsLoading}
+                      health={health}
+                      topK={topK}
+                      onChangeTopK={setTopK}
+                      onRefresh={() => void fetchBackendStatus(true)}
+                      onInspectPage={handleInspectPage}
+                      initialSearchQuery={kbPrefillQuery}
+                    />
+                  )}
 
-                {activeView === 'documents' && (
-                  <DocumentLibraryView
-                    stats={stats}
-                    initialBrowseTarget={docBrowseTarget}
-                    onClearBrowseTarget={() => setDocBrowseTarget(null)}
-                  />
-                )}
+                  {activeView === 'documents' && (
+                    <DocumentLibraryView
+                      stats={stats}
+                      initialBrowseTarget={docBrowseTarget}
+                      onClearBrowseTarget={() => setDocBrowseTarget(null)}
+                    />
+                  )}
 
-                {activeView === 'settings' && (
-                  <SettingsView
-                    showTimestamps={showTimestamps}
-                    onToggleTimestamps={() => setShowTimestamps((prev) => !prev)}
-                    topK={topK}
-                    onChangeTopK={setTopK}
-                    preferredProvider={preferredProvider}
-                    onChangePreferredProvider={setPreferredProvider}
-                    health={health}
-                    stats={stats}
-                    conversationCount={conversations.length}
-                    onRequestClearAll={() => setClearAllOpen(true)}
-                  />
-                )}
+                  {activeView === 'settings' && (
+                    <SettingsView
+                      showTimestamps={showTimestamps}
+                      onToggleTimestamps={() => setShowTimestamps((prev) => !prev)}
+                      topK={topK}
+                      onChangeTopK={setTopK}
+                      preferredProvider={preferredProvider}
+                      onChangePreferredProvider={setPreferredProvider}
+                      health={health}
+                      stats={stats}
+                      conversationCount={conversations.length}
+                      onRequestClearAll={() => setClearAllOpen(true)}
+                    />
+                  )}
 
-                {activeView === 'about' && (
-                  <AboutView onStartChat={() => setActiveView('chat')} />
-                )}
+                  {activeView === 'about' && (
+                    <AboutView onStartChat={() => setActiveView('chat')} />
+                  )}
+                </Suspense>
               </div>
             </div>
           )}
@@ -848,11 +871,15 @@ export function App() {
         onCancel={() => setClearAllOpen(false)}
       />
 
-      <VoiceOrbModal
-        isOpen={voiceOpen}
-        onClose={() => setVoiceOpen(false)}
-        onSendVoiceQuestion={handleSendVoiceQuestion}
-      />
+      {voiceOpen && (
+        <Suspense fallback={null}>
+          <VoiceOrbModal
+            isOpen={voiceOpen}
+            onClose={() => setVoiceOpen(false)}
+            onSendVoiceQuestion={handleSendVoiceQuestion}
+          />
+        </Suspense>
+      )}
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </>

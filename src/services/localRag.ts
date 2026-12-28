@@ -195,6 +195,7 @@ class ClientBM25Index {
       providers: {
         groqConfigured: false,
         geminiConfigured: false,
+        grokConfigured: false,
         huggingFaceConfigured: false,
       },
     };
