@@ -231,6 +231,18 @@ export function ChatWorkspace({
               </button>
             ))}
           </div>
+
+          <footer className="mx-auto mt-6 w-full max-w-[760px] self-end text-center text-[11px] text-[rgba(242,242,245,0.44)]">
+            Engineered &amp; developed by{' '}
+            <a
+              href="https://www.linkedin.com/in/yugalofficial"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-[rgba(201,184,255,0.85)] underline-offset-2 transition-colors hover:text-[#F2F2F5] hover:underline"
+            >
+              Yugal (linkedin:yugalofficial)
+            </a>
+          </footer>
         </section>
       ) : (
         <section className="main-conversation min-h-0 flex-1" aria-label="Conversation">
@@ -368,8 +380,20 @@ export function ChatWorkspace({
                 disabled={kbUnavailable}
                 placeholder="Ask a follow-up question…"
               />
-              <p className="mt-2.5 text-center text-[11px] text-[rgba(242,242,245,0.44)]">
-                MediChat answers from indexed medical documents — not a substitute for professional medical advice.
+              <p className="mt-2.5 text-center text-[11px] leading-relaxed text-[rgba(242,242,245,0.44)]">
+                MediChat answers strictly from indexed medical documents — not clinical advice.
+                <span className="mx-1.5 hidden sm:inline">·</span>
+                <span className="block sm:inline">
+                  Engineered &amp; developed by{' '}
+                  <a
+                    href="https://www.linkedin.com/in/yugalofficial"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[rgba(201,184,255,0.85)] underline-offset-2 transition-colors hover:text-[#F2F2F5] hover:underline"
+                  >
+                    Yugal (linkedin:yugalofficial)
+                  </a>
+                </span>
               </p>
             </div>
           </div>

@@ -79,6 +79,15 @@ export function AboutView({ onStartChat }: AboutViewProps) {
               GitHub repo
               <ExternalLink className="h-4 w-4" />
             </a>
+            <a
+              href="https://www.linkedin.com/in/yugalofficial"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[rgba(201,184,255,0.3)] bg-[rgba(201,184,255,0.08)] px-4 py-2.5 text-sm font-medium text-[#C9B8FF] transition-colors hover:border-[rgba(201,184,255,0.5)] hover:text-[#F2F2F5]"
+            >
+              LinkedIn: yugalofficial
+              <ExternalLink className="h-4 w-4" />
+            </a>
           </div>
         </div>
       </section>

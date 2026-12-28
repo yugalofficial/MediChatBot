@@ -19,7 +19,49 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Baseline security headers (no X-Frame-Options so embedded preview works cleanly)
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=()');
+
+    // Optional CORS allowlist for static GitHub Pages frontend -> external API proxy
+    const allowedOrigins = (process.env.ALLOWED_ORIGIN || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const origin = req.headers.origin;
+    if (origin && allowedOrigins.length > 0 && allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
+
+  app.use(express.json({ limit: '64kb' }));
+
+  // Lightweight in-memory rate limit for /api/chat (30 requests / minute / IP)
+  const chatRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const checkChatRateLimit = (ip: string): boolean => {
+    const now = Date.now();
+    const entry = chatRateBuckets.get(ip);
+    if (!entry || now > entry.resetAt) {
+      chatRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      return true;
+    }
+    if (entry.count >= 30) return false;
+    entry.count += 1;
+    return true;
+  };
 
   app.get('/api/health', (_req, res) => {
     res.json(getHealthStatus());
@@ -56,6 +98,14 @@ async function startServer() {
   });
 
   app.post('/api/chat', async (req, res) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkChatRateLimit(clientIp)) {
+      res.status(429).json({
+        error: 'Rate limit exceeded. Please wait a minute before sending another question.',
+      });
+      return;
+    }
+
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
     const topK = typeof req.body?.topK === 'number' ? req.body.topK : 3;
     const preferredProvider =
@@ -67,6 +117,10 @@ async function startServer() {
         : 'auto';
     if (!prompt) {
       res.status(400).json({ error: 'Prompt must be a non-empty string.' });
+      return;
+    }
+    if (prompt.length > 1500) {
+      res.status(400).json({ error: 'Prompt exceeds maximum length (1,500 characters).' });
       return;
     }
 

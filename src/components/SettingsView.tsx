@@ -299,7 +299,13 @@ export function SettingsView({
               credentials (<code className="font-mono">GEMINI_API_KEY</code>,{' '}
               <code className="font-mono">GROQ_API_KEY</code>,{' '}
               <code className="font-mono">XAI_API_KEY</code>) are read only from server environment
-              variables and never exposed to the browser.
+              variables and never exposed to the browser or bundled into GitHub Pages.
+            </li>
+            <li>
+              <strong className="text-[#F2F2F5]">GitHub Pages live proxy:</strong> To enable live AI
+              answers from GitHub Pages, deploy the Express backend with your secrets and{' '}
+              <code className="font-mono">ALLOWED_ORIGIN</code>, then set the public{' '}
+              <code className="font-mono">VITE_API_BASE_URL</code> at build time.
             </li>
             <li>
               <strong className="text-[#F2F2F5]">Local chat storage:</strong> Conversation history
@@ -307,8 +313,9 @@ export function SettingsView({
               <code className="font-mono">localStorage</code>.
             </li>
             <li>
-              <strong className="text-[#F2F2F5]">Context grounding:</strong> Only retrieved
-              reference passages are passed to the model to keep answers verifiable.
+              <strong className="text-[#F2F2F5]">Context grounding:</strong> Out-of-syllabus queries
+              are stopped early to save tokens, and only compacted retrieved PDF excerpts are sent
+              to the model.
             </li>
           </ul>
         </section>

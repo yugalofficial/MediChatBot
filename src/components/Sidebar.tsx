@@ -296,14 +296,25 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Quiet bottom corpus summary */}
-      <div className="border-t border-[rgba(242,242,245,0.1)] px-4 py-3 text-[11px] leading-relaxed text-[rgba(242,242,245,0.48)]">
+      {/* Quiet bottom corpus summary & credit */}
+      <div className="space-y-1 border-t border-[rgba(242,242,245,0.1)] px-4 py-3 text-[11px] leading-relaxed text-[rgba(242,242,245,0.48)]">
         <p className="truncate font-mono tabular-nums">
           {health
             ? `${health.chunksLoaded.toLocaleString()} chunks · ${
                 health.llmConfigured ? health.activeProvider : 'Passage retrieval'
               }`
             : 'Loading index…'}
+        </p>
+        <p className="truncate">
+          By{' '}
+          <a
+            href="https://www.linkedin.com/in/yugalofficial"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[rgba(201,184,255,0.82)] transition-colors hover:text-[#F2F2F5] hover:underline"
+          >
+            Yugal (linkedin:yugalofficial)
+          </a>
         </p>
       </div>
     </div>

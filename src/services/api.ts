@@ -7,7 +7,18 @@ import type {
 } from '../types/medichat';
 import { clientIndex, toSourcePassages } from './localRag';
 
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || '';
+const API_BASE =
+  RAW_API_BASE && /^https?:\/\//i.test(RAW_API_BASE)
+    ? RAW_API_BASE.replace(/\/+$/, '')
+    : '';
+
+function buildApiUrl(apiPath: string): string {
+  return API_BASE ? `${API_BASE}${apiPath.replace(/^\./, '')}` : apiPath;
+}
+
 function isKnownStaticHost(): boolean {
+  if (API_BASE) return false;
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname.toLowerCase();
   return host.endsWith('.github.io');
@@ -42,8 +53,8 @@ export async function fetchHealthAndStats(): Promise<{
 }> {
   if (runtimeMode !== 'static') {
     const [health, stats] = await Promise.all([
-      fetchJsonIfOk<HealthStatus>('./api/health'),
-      fetchJsonIfOk<KnowledgeBaseStats>('./api/stats'),
+      fetchJsonIfOk<HealthStatus>(buildApiUrl('./api/health')),
+      fetchJsonIfOk<KnowledgeBaseStats>(buildApiUrl('./api/stats')),
     ]);
     if (health && stats) {
       runtimeMode = 'server';
@@ -67,7 +78,7 @@ export async function searchCorpus(
   const start = performance.now();
   if (runtimeMode !== 'static') {
     const data = await fetchJsonIfOk<{ passages?: CorpusSearchHit[]; latencyMs?: number }>(
-      `./api/search?q=${encodeURIComponent(query)}&k=${Math.max(1, Math.min(10, topK))}`
+      buildApiUrl(`./api/search?q=${encodeURIComponent(query)}&k=${Math.max(1, Math.min(10, topK))}`)
     );
     if (data && Array.isArray(data.passages)) {
       return {
@@ -92,7 +103,7 @@ export async function fetchDocumentPage(
 ): Promise<DocumentPageChunk[]> {
   if (runtimeMode !== 'static') {
     const data = await fetchJsonIfOk<{ chunks?: DocumentPageChunk[] }>(
-      `./api/document/pages?source=${encodeURIComponent(source)}&page=${page}`
+      buildApiUrl(`./api/document/pages?source=${encodeURIComponent(source)}&page=${page}`)
     );
     if (data && Array.isArray(data.chunks)) {
       return data.chunks;
@@ -133,7 +144,7 @@ export async function sendChatQuery(
 ): Promise<ChatApiResult | ChatApiKeyMissing | ChatApiFailure> {
   if (runtimeMode !== 'static') {
     try {
-      const response = await fetch('./api/chat', {
+      const response = await fetch(buildApiUrl('./api/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, topK, preferredProvider }),

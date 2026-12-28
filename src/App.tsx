@@ -134,7 +134,8 @@ function formatKeylessRetrievalMarkdown(
 
   if (deduped.length === 0) {
     return {
-      markdown: `> **Passage Retrieval Mode:** ${notice}\n\nNo matching passages were found in the indexed corpus for that query. Try a broader clinical keyword or browse the Document Library directly.`,
+      markdown:
+        '### Out of Syllabus\n\n> **Out of syllabus — please share the relevant knowledge base PDF.** No matching passages were found in the indexed medical document for that question. Please share the relevant knowledge base PDF or ask about a topic covered in the indexed reference.',
       deduped,
     };
   }
@@ -142,19 +143,22 @@ function formatKeylessRetrievalMarkdown(
   const lines = [
     `> **Passage Retrieval Mode:** ${notice}`,
     '',
-    '### Top Retrieved Passages',
+    '### Verified PDF Excerpts (In Sequence)',
     '',
   ];
 
   deduped.forEach((p, idx) => {
     const num = idx + 1;
     const pageText = typeof p.page === 'number' ? `Page ${p.page + 1}` : 'Page N/A';
-    const compactExcerpt = p.excerpt.replace(/\s+/g, ' ').trim();
+    const compactExcerpt = p.excerpt
+      .replace(/-\s*\r?\n\s*/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     const clipped =
       compactExcerpt.length > 360
         ? `${compactExcerpt.slice(0, 360).trim()}…`
         : compactExcerpt;
-    lines.push(`- **${p.source} · ${pageText}:** ${clipped} [${num}]`);
+    lines.push(`${num}. **${p.source} · ${pageText}:** ${clipped} [${num}]`);
   });
 
   return { markdown: lines.join('\n'), deduped };
@@ -845,6 +849,18 @@ export function App() {
                     <AboutView onStartChat={() => setActiveView('chat')} />
                   )}
                 </Suspense>
+
+                <footer className="mt-10 border-t border-[rgba(242,242,245,0.08)] pt-5 text-center text-[11px] text-[rgba(242,242,245,0.46)]">
+                  Engineered &amp; developed by{' '}
+                  <a
+                    href="https://www.linkedin.com/in/yugalofficial"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[rgba(201,184,255,0.88)] underline-offset-2 transition-colors hover:text-[#F2F2F5] hover:underline"
+                  >
+                    Yugal (linkedin:yugalofficial)
+                  </a>
+                </footer>
               </div>
             </div>
           )}
