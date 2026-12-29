@@ -2,7 +2,7 @@ name: Deploy MediChat to GitHub Pages
 
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'master']
   workflow_dispatch:
 
 permissions:
@@ -35,9 +35,9 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f bun.lock ] && command -v bun >/dev/null 2>&1; then
-            bun install --frozen-lockfile || bun install
+            bun install --frozen-lockfile || bun install || npm install --no-audit --no-fund --legacy-peer-deps
           elif [ -f package-lock.json ]; then
-            npm ci
+            npm ci || npm install --no-audit --no-fund --legacy-peer-deps
           else
             npm install --no-audit --no-fund --legacy-peer-deps
           fi

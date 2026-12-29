@@ -136,6 +136,34 @@
           if (m) m.textContent = detail;
           if (btn) btn.style.display = 'inline-block';
         }
+        function tryRedirectToBuiltBundle() {
+          try {
+            if (sessionStorage.getItem('medichat_dist_redirect') === '1') {
+              return Promise.resolve(false);
+            }
+          } catch (e) {
+            // Ignore storage errors
+          }
+          return fetch('./dist/index.html', { cache: 'no-store' })
+            .then(function (res) {
+              if (!res.ok) return false;
+              return res.text().then(function (html) {
+                if (html && html.indexOf('./assets/') !== -1) {
+                  try {
+                    sessionStorage.setItem('medichat_dist_redirect', '1');
+                  } catch (e) {
+                    // Ignore storage errors
+                  }
+                  window.location.replace('./dist/');
+                  return true;
+                }
+                return false;
+              });
+            })
+            .catch(function () {
+              return false;
+            });
+        }
         window.addEventListener(
           'error',
           function (ev) {
@@ -144,10 +172,14 @@
               if (target && target.tagName === 'SCRIPT') {
                 var src = target.getAttribute('src') || '';
                 if (src.indexOf('.tsx') !== -1) {
-                  showBootError(
-                    'GitHub Pages is serving source files',
-                    'Switch repository Settings → Pages → Source to "GitHub Actions" so the built dist/ bundle is deployed.'
-                  );
+                  tryRedirectToBuiltBundle().then(function (redirected) {
+                    if (!redirected) {
+                      showBootError(
+                        'GitHub Pages is serving source files',
+                        'Open your GitHub repository → Settings → Pages → Source and select "GitHub Actions", then run the Deploy MediChat workflow.'
+                      );
+                    }
+                  });
                 } else {
                   showBootError(
                     'Failed to load app bundle',
@@ -163,10 +195,14 @@
         );
         window.setTimeout(function () {
           if (document.getElementById('boot-fallback')) {
-            showBootError(
-              'Still waiting for MediChat to start',
-              'Check your connection or confirm GitHub Pages is configured to deploy from GitHub Actions.'
-            );
+            tryRedirectToBuiltBundle().then(function (redirected) {
+              if (!redirected) {
+                showBootError(
+                  'Still waiting for MediChat to start',
+                  'Check your connection or confirm Settings → Pages → Source is set to "GitHub Actions".'
+                );
+              }
+            });
           }
         }, 7000);
       })();
